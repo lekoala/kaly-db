@@ -19,7 +19,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite
+          extensions: pdo_sqlite, zip # Mago uses ZipArchive on Windows.
           coverage: none
           tools: composer:v2
       - run: composer validate --strict
