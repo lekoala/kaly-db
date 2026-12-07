@@ -1,0 +1,50 @@
+# Mago toolchain config for kaly-db. Mirrors the Kaly framework formatter/linter/analyzer settings.
+# The version is pinned in composer.json (require-dev); Mago reports drift against it.
+version = "1.65.1"
+php-version = "8.4.0"
+
+[source]
+workspace = "."
+paths = ["src", "tests", "examples", "benchmarks"]
+includes = ["vendor/lekoala/kaly-tests/**/*.php"]
+excludes = []
+
+[formatter]
+print-width = 140
+tab-width = 4
+use-tabs = false
+
+[linter.rules]
+ambiguous-function-call = { enabled = false }
+literal-named-argument = { enabled = false }
+single-class-per-file = { enabled = false }
+excessive-parameter-list = { enabled = false }
+no-empty = { enabled = false }
+no-error-control-operator = { enabled = false }
+no-isset = { enabled = false }
+no-ini-set = { enabled = false }
+no-shorthand-ternary = { enabled = false }
+# Examples and tests are runnable scripts; src naming is enforced by Composer PSR-4.
+file-name = { enabled = false }
+inline-variable-return = { enabled = false }
+cyclomatic-complexity = { threshold = 150 }
+kan-defect = { threshold = 12 }
+too-many-methods = { threshold = 80 }
+too-many-properties = { threshold = 50 }
+halstead = { effort-threshold = 12000, difficulty-threshold = 30 }
+
+[analyzer]
+# Bound parameters and driver results are mixed by contract; they are narrowed where used.
+ignore = ["mixed-assignment"]
+find-unused-definitions = true
+find-unused-expressions = false
+analyze-dead-code = false
+memoize-properties = true
+allow-possibly-undefined-array-keys = true
+check-throws = false
+check-missing-override = false
+find-unused-parameters = false
+strict-list-index-checks = false
+no-boolean-literal-comparison = false
+check-missing-type-hints = false
+register-super-globals = true

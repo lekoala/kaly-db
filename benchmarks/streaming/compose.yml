@@ -1,0 +1,30 @@
+# Streaming and transaction-mode spike: disposable engines, no host ports, data in tmpfs.
+# PHP_VERSION=8.5 docker compose -f benchmarks/streaming/compose.yml run --rm --build php
+# docker compose -f benchmarks/streaming/compose.yml down
+services:
+  php:
+    build:
+      context: ../..
+      dockerfile: tests/docker/Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.4}
+    volumes:
+      - ../../src:/app/src:ro
+      - .:/app/benchmarks/streaming:ro
+    environment:
+      PG_DSN: 'pgsql:host=postgres;dbname=bench;user=bench;password=bench'
+      REPEAT: ${REPEAT:-5}
+    command: php benchmarks/streaming/run.php
+    depends_on:
+      postgres: { condition: service_healthy }
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-18}
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'bench', '-d', 'bench']
+      interval: 2s
+      retries: 30

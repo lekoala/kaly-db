@@ -1,0 +1,54 @@
+# Design notes
+
+## Goal
+
+PDO already executes native SQL well. kaly-db removes the repetitive prepare/bind/fetch code and covers straightforward CRUD, without putting an ORM or a SQL abstraction between the application and its database.
+
+## Architecture
+
+- `Database`: wraps an existing PDO, resolves a factory once, or connects on first use from a DSN (`Database::connect()`). One execution path for binding, fetching, mapping, top-level transactions and optional observation.
+- `Table`: the only CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`.
+- `Parameter`, `ParameterEncoder`, `DateTimeEncoder`: explicit input conversion, including JSON bound as text. Driver output is left untouched.
+- `Sql`, `SqlFragment`: developer-written SQL expressions with bound positional values, accepted in insert/update values.
+- `Kaly\Db\Internal`: implementation details, outside the compatibility promise.
+
+Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo\Sqlite`) remain reachable through `pdo()`. There is no generic driver interface mirroring PDO.
+
+## Decisions
+
+| Topic | Choice |
+|---|---|
+| Portability | Same CRUD helpers on SQLite, PostgreSQL, MySQL; your SQL is not translated |
+| Fetch mode | Associative rows; numeric rows internally for scalars and pairs |
+| Missing row | `fetchOne` returns `null`; `fetchValue` throws |
+| Cardinality | "First row" is not a uniqueness check; rely on database constraints |
+| Binding | One explicit path; no SQL parsing, no automatic array expansion |
+| Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
+| Criteria | Equality, `AND`, `IS NULL` only; no fragments in `WHERE` helpers |
+| Writes | Empty values or criteria fail; bulk changes go through native SQL |
+| Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints |
+| Lifetime | Factory resolved once and cached; no pooling or reconnection; sequential use |
+| Time | Supplied by the application; date encoding is opt-in |
+| Observation | Statement execution only; best effort; no parameter values |
+| Dependencies | PHP 8.4+ and PDO only |
+
+`PDO::ATTR_ERRMODE` must be `PDO::ERRMODE_EXCEPTION`. Driver configuration (emulated prepares, encoding, session timezone, foreign keys, timeouts) belongs to the application. Return types, affected-row counts, isolation and error codes are not unified across engines: for example, MySQL may report changed rather than matched rows, so do not infer existence from a no-op update count. Identifier quoting is not an authorization check.
+
+The native PDO handle is an intentional escape hatch; using it directly bypasses observation and binding rules. A callback that ends its own transaction may already have committed before misuse can be detected: this is a caller contract, not a sandbox. Discard a handle if a rollback failed or its health is uncertain.
+
+## PHP version
+
+kaly-db requires PHP 8.4. Decided on 2026-12-07; revisit only when a trigger below applies.
+
+- **Not 8.3.** `Database::connect()` uses `PDO::connect()`, which returns the driver subclass (`Pdo\Pgsql`, `Pdo\Sqlite`, `Pdo\Mysql`) with its native methods. On 8.3, that needs a version branch or reflection: the kind of shim kaly-tasks removed when it moved to 8.4. PHP 8.3 only receives security fixes, until 31 December 2027.
+- **Not 8.5.** The [PHP 8.5 spike](streaming.md) found no architectural benefit:
+  - PostgreSQL driver streaming and SQLite `IMMEDIATE` transactions are PDO settings that the application chooses. They work through the current API on 8.5 and need no kaly-db code.
+  - Neither simplifies the library.
+  - Requiring 8.5 would exclude PHP 8.4 platforms, such as Debian 13's packaged PHP, for no gain.
+- **Support window.** PHP 8.4 receives security fixes until 31 December 2028 ([supported versions](https://www.php.net/supported-versions.php)). CI covers 8.4, 8.5 and 8.6.
+
+Revisit the minimum when PHP 8.4 nears the end of its security support, when kaly-db itself must call something that only a newer PHP provides (not a setting the application can enable), or when its consumers all require a newer version.
+
+## Out of scope
+
+Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder and migrations. Native SQL remains the answer for anything beyond simple CRUD. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).

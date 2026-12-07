@@ -1,0 +1,36 @@
+{
+    "name": "lekoala/kaly-db",
+    "description": "A small, strict PDO companion for native SQL and simple CRUD",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "ext-pdo": "*"
+    },
+    "require-dev": {
+        "carthage-software/mago": "1.65.1",
+        "lekoala/kaly-tests": "dev-main"
+    },
+    "autoload": {
+        "psr-4": { "Kaly\\Db\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Kaly\\Db\\Tests\\": "tests/" }
+    },
+    "scripts": {
+        "test": "@php vendor/bin/kaly-tests",
+        "test:unit": "@test --tests=tests/unit",
+        "bench": "@php benchmarks/boot.php",
+        "mago:lint": "mago lint --minimum-report-level warning",
+        "analyze": "mago analyze",
+        "format:check": "mago fmt --check",
+        "fmt": "mago fmt",
+        "check": ["@format:check", "@mago:lint", "@analyze", "@test:unit"]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "carthage-software/mago": true
+        }
+    }
+}

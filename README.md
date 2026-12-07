@@ -1,0 +1,216 @@
+# kaly-db
+
+**PDO, with less boilerplate.**
+
+A small PHP 8.4+ library around native PDO: one-line queries with bound parameters, simple CRUD on a table, explicit transactions. You keep writing SQL; kaly-db removes the prepare/bind/fetch ceremony around it.
+
+- Native SQL first, no query builder, no ORM, no schema layer.
+- Strict and predictable: explicit binding types, no silent conversions, empty write criteria rejected.
+- Works with SQLite, PostgreSQL and MySQL, tested against each.
+- No dependency beyond `ext-pdo`. Framework-agnostic.
+
+## Installation
+
+```sh
+composer require lekoala/kaly-db
+```
+
+Requires PHP 8.4+ and the PDO driver for your database.
+
+## Quick start
+
+```php
+use Kaly\Db\Database;
+
+$db = Database::connect('sqlite:app.sqlite'); // connects on first use
+
+$posts = $db->table('posts');
+$posts->insert(['id' => 1, 'title' => 'Hello', 'views' => 0]);
+$post = $posts->fetchOneBy(['id' => 1]);
+$recent = $posts->fetchBy(orderBy: ['id' => 'DESC'], limit: 20);
+
+$titles = $db->fetchColumn(
+    'SELECT title FROM posts WHERE views >= :minimum ORDER BY views DESC',
+    ['minimum' => 1],
+);
+```
+
+## Querying
+
+Every method takes the SQL and an array of parameters: either a positional list (`?`) or a named map (`:name`, written without the colon in keys). Do not mix the two.
+
+| Method | Returns |
+|---|---|
+| `fetchOne($sql, $params, map: ...)` | First row (or mapped value), or `null` |
+| `fetchAll($sql, $params, map: ...)` | List of rows (or mapped values) |
+| `fetchValue($sql, $params)` | First column of the first row; throws `UnderflowException` if there is no row |
+| `fetchColumn($sql, $params)` | List of first-column values |
+| `fetchPairs($sql, $params)` | Two columns as a key/value map; duplicate keys throw |
+| `iterate($sql, $params, map: ...)` | Generator; the query runs immediately, rows are fetched as you consume |
+| `execute($sql, $params)` | Affected row count |
+| `perform($sql, $params)` | The executed `PDOStatement`, for anything else |
+| `transactional($callback)` | The callback's result, after commit |
+| `lastInsertId($name)` | PDO's value, unconverted (`string` or `false`) |
+| `table($name)` | A `Table` for simple CRUD |
+| `pdo()` | The native PDO handle |
+
+Rows are associative arrays with the values PDO returns; nothing is cast behind your back. To get objects, pass any callable as `map`:
+
+```php
+$posts = $db->fetchAll('SELECT id, title FROM posts ORDER BY id', map: PostSummary::fromRow(...));
+// list<PostSummary>, as understood by static analysis
+```
+
+A few precise semantics worth knowing:
+
+- `fetchOne()` returns the **first** row; it does not check that only one exists.
+- `fetchValue()` keeps SQL `NULL` and `false` distinct from "no row".
+- `iterate()` surfaces SQL errors at the call site. Consume or discard the generator before running other queries on the same connection.
+- `lastInsertId()` is driver-specific. On PostgreSQL, prefer `INSERT ... RETURNING id` with `fetchValue()`.
+
+### Large results
+
+`iterate()` hands rows to PHP one at a time, but by default the driver has already loaded the whole result into client memory when the query returns. PHP's own memory counters do not show it: with pdo_pgsql, a million rows can cost about 150 MiB of process memory while `memory_get_peak_usage()` stays at 2 MiB.
+
+The drivers can stream instead:
+
+- **PostgreSQL, PHP 8.5+:** `PDO::ATTR_PREFETCH => 0` fetches rows from the server as you read them, in constant memory. Prefer it per statement on the native handle: `$db->pdo()->prepare($sql, [PDO::ATTR_PREFETCH => 0])`. On PHP 8.4 the setting is silently ignored. On any version, a `DECLARE ... CURSOR` read with `FETCH 1000` inside a transaction keeps memory bounded too.
+- **SQLite, PHP 8.5+:** `Pdo\Sqlite::ATTR_TRANSACTION_MODE => Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE` makes `transactional()` take the write lock at `BEGIN`. Concurrent transactions that read before they write then wait for the busy timeout instead of failing with `database is locked`.
+
+**Unbuffered PostgreSQL results can be truncated silently.** While an unbuffered result is open, any other query on the same connection succeeds, but the open result loses its remaining rows: `fetch()` returns `false`, with no exception and no error code. This happens with plain PDO too. Once `PREFETCH` is 0 on the connection, a statement option cannot turn buffering back on. Run large unbuffered reads on a dedicated connection that does nothing else until the result is consumed or discarded.
+
+Measurements and scripts: [streaming note](docs/streaming.md).
+
+## Simple CRUD
+
+```php
+$users = $db->table('users');
+
+$users->insert(['id' => 7, 'email' => $email]);
+$users->insertMany([$row1, $row2]);
+$users->fetchOneBy(['id' => 7]);
+$users->fetchBy(['active' => true], orderBy: ['id' => 'ASC'], limit: 50, offset: 100);
+$users->update(['email' => $email], ['id' => 7]);
+$users->delete(['id' => 7]);
+$users->exists(['email' => $email]);
+$users->count(['active' => true]);
+```
+
+Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or upserts, write the SQL.
+
+**No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To change every row on purpose, say so in SQL: `$db->execute('DELETE FROM sessions')`.
+
+`insertMany()` sends one statement, requires the same columns in every row and returns `0` for an empty batch. Mind your driver's placeholder limit on large batches.
+
+For computed values, `Sql::expr()` inserts a trusted SQL fragment with its own positional parameters:
+
+```php
+use Kaly\Db\Sql;
+
+$posts->update(['views' => Sql::expr('views + ?', [1])], ['id' => 1]);
+```
+
+**Identifiers.** Table and column names are limited to letters, digits and underscores (`schema.table` allowed), then quoted for the driver. Invalid names are rejected, never "cleaned". Quoting is not authorization: if a user picks a column or sort order, check it against your own allowlist first. `Sql::expr()` is for developer-written SQL only.
+
+## Parameters
+
+Integers, booleans, `null` and strings are bound with the matching PDO type. Backed enums bind their value. Finite floats are bound as text and remain approximate: use strings for exact decimals such as money. Arrays and unknown objects are rejected rather than guessed.
+
+```php
+use Kaly\Db\Parameter;
+
+$db->execute('UPDATE settings SET data = ? WHERE id = ?', [Parameter::json($data), 1]);
+$db->execute('INSERT INTO files (content) VALUES (?)', [Parameter::lob($stream)]);
+```
+
+`Parameter` also offers `text()`, `integer()`, `boolean()` and `null()` when you need to force a type. `Parameter::json(null)` binds the JSON text `null`; use `Parameter::null()` for SQL `NULL`.
+
+### Dates
+
+Date objects are rejected until you choose how they are stored:
+
+```php
+use Kaly\Db\DateTimeEncoder;
+
+$db = Database::connect('sqlite:app.sqlite', encoders: [new DateTimeEncoder()]);
+```
+
+The default format is UTC with microseconds and offset (`2026-01-02 03:04:05.000000+00:00`). Pass another format or timezone to match your column type. For other value objects, implement `ParameterEncoder`. Encoders are tried in order; the first one that returns a `Parameter` wins.
+
+The library never calls `now()`: pass the time from your application clock.
+
+```php
+$posts->update(['published_at' => $clock->now()], ['id' => $id, 'published_at' => null]);
+```
+
+## Connections
+
+```php
+$db = Database::connect(
+    'pgsql:host=localhost;dbname=app',
+    'app',
+    $password,
+    options: [PDO::ATTR_EMULATE_PREPARES => false],
+);
+```
+
+`connect()` opens the connection on first use, so building the object, or calling `table()`, costs nothing. You can also pass an existing `PDO`, or a `Closure(): PDO` factory, which is called once and cached:
+
+```php
+$db = new Database($pdo);
+$db = new Database(static fn(): PDO => createConfiguredPdo());
+```
+
+PDO must use `ERRMODE_EXCEPTION` (the default with `connect()`). Other driver settings such as native prepares, SQLite foreign keys or session timezone stay yours to configure. There is no automatic reconnection.
+
+## Transactions
+
+```php
+$db->transactional(function (Database $tx) use ($id): void {
+    $tx->table('posts')->update(['views' => 0], ['id' => $id]);
+    $tx->execute('INSERT INTO audit (post_id) VALUES (?)', [$id]);
+});
+```
+
+Commits when the callback returns, rolls back and rethrows when it throws. If the rollback itself fails, the original exception is preserved.
+
+Kept intentionally simple: one top-level transaction at a time. Starting one inside another throws; there are no hidden savepoints or retries. Do not commit or roll back yourself inside the callback, and do not return a generator from it (rejected and rolled back, since it would run after commit). Some engines commit implicitly on DDL.
+
+A `Database` holds one connection and is meant for sequential use. Use separate instances for concurrent work (Fibers, async).
+
+## Observing queries
+
+```php
+use Kaly\Db\QueryEvent;
+
+$db = Database::connect($dsn, observer: static function (QueryEvent $event): void {
+    // $event->sql, $event->durationMs, $event->error
+});
+```
+
+One event per executed statement. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
+
+## Development
+
+```sh
+composer test:unit   # no database needed
+composer test        # SQLite in memory
+composer check       # Mago format, lint and analysis, then unit tests
+
+# Every engine (SQLite, PostgreSQL 18, MySQL 8.4) on PHP 8.4
+# Override with PHP_VERSION=8.5|8.6 and POSTGRES_VERSION=19
+docker compose -f compose.test.yml run --rm --build php
+docker compose -f compose.test.yml down
+```
+
+To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
+
+More: [design notes](docs/design.md), [test matrix](docs/validation.md), [PostgreSQL roadmap](docs/postgresql.md).
+
+## Versioning
+
+Versions follow SemVer. Until 1.0, a minor release (0.x) may contain breaking changes; they are listed in the [changelog](CHANGELOG.md).
+
+## License
+
+MIT

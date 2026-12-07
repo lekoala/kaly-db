@@ -1,0 +1,63 @@
+# AGENTS.md — kaly-db
+
+## Mission
+
+Build a small, strict PDO companion. Less boilerplate for native SQL and ordinary CRUD, not a new DBAL. It must be useful on its own for SQLite, PostgreSQL and MySQL and independent of Kaly. A separate future `kaly-db-pgsql` package will explore schema-driven, index-aware PHP generation using pglifecycle and native PostgreSQL tooling. Do not implement that future package here.
+
+Read `README.md`, `docs/design.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
+
+## How to work
+
+1. Start with a concrete use case and its desired calling code. Prefer the shortest explicit API that solves it. Compare against plain PDO.
+2. Add or refine a small contract and a focused test, then implement the minimum. Avoid abstractions in anticipation of unrelated features.
+3. Run the fastest local loop (`composer test:unit`), then actual driver integrations for touched behavior. Do not substitute SQLite for PostgreSQL semantics. Run with `zend.assertions=-1` as well. Keep failing/skipped cases explicit.
+4. Measure when claiming a performance improvement. Report command, environment, actual numbers and remaining gaps. Never treat a mock or a generated SQL string as proof of DB behavior.
+5. Document public behavior changes and migration impact. Keep code, examples and docs in sync. Do not publish, tag, change external repos or alter dependency contracts without explicit approval.
+
+## Architecture guardrails
+
+- PHP 8.4+, PSR-4 `Kaly\Db\`, strict types, final/readonly where appropriate. No mandatory runtime dependencies other than PDO. Do not require Kaly, PSR-20, Symfony YAML or PostgreSQL binaries.
+- Compose around native PDO (including Pdo\Pgsql/Pdo\Sqlite). Keep native handle accessible. No forwarding every PDO method, service locator, auto-reconnect, hidden transaction state or per-query factory resolution.
+- `Database` owns execution; CRUD lives only on `Table` (not Active Record). All helpers use the same binder and execution path. Keep implementation helpers `@internal`; do not turn them into extension APIs without evidence.
+- SQL and parameter arrays are separate. One calling convention: list or named map, not variadic aliases. No parser or automatic SQL placeholder expansion. Explicit fragments may contain developer-authored SQL only, with bound positional values.
+- Bind values explicitly; reject ambiguous types. Object encoding is opt-in or explicitly typed. No implicit JSON, array, object stringification, time or numeric coercion. No application Clock in the database layer.
+- Quote validated identifiers per driver; reject invalid identifiers rather than normalizing. User-selected column/table/sort names must be allowlisted by the application. No raw user SQL. Test injection-shaped values and invalid identifiers.
+- CRUD is simple equality/AND/IS NULL, with ordering and bounded reads when needed. Empty write criteria fail. Do not implement generic joins, operator trees, relation traversal, magic finders, schema discovery, unit of work, query builder or migration engine. Native SQL remains the escape hatch.
+- Transaction callback uses the same pinned handle. Existing transaction is refused, no hidden joins/savepoints or retries. Preserve original failures if rollback fails. Explicitly document lifetime and limitations (DDL, Fiber/concurrent use, cursor lifetime). Do not use assertions for correctness or security.
+- PDO output is driver-specific. `fetchOne` means first, `fetchValue` distinguishes missing row from false and NULL. Do not normalize result types globally. Mapping is explicit, ordinary PHP.
+- Observation must be optional and must not change the result of an operation. Avoid recording bound values and redact SQL/errors at sinks. No unconditional query logs or prepared statement cache.
+
+## Work plan (not all at once)
+
+**P0 — Validate the runtime (done for 0.1).** Run real driver suites, lint, test assertions disabled. Review exception/cleanup paths and API surface. Static analysis is Mago only (no PHPStan), pinned in `composer.json` and configured like the Kaly framework in `mago.toml`; `composer check` must stay clean and `tests/types.php` guards return-type inference. Use Kaly Tests for executable tests.
+
+**P1 — Consumer trials (two separate experiments).** A small SQLite app or the Kaly blog validates CRUD ergonomics and boilerplate reduction. The kaly-tasks PDO adapter validates transactions, robustness, binding and multi-engine behavior; it may not shrink much code, which is not by itself a failure. Docs are consolidated, not extended, until these trials report. Preserve queue ports and its dynamic resolver/transaction guarantees. Compare calling code and complexity; test against SQLite, MySQL and PostgreSQL. Reconsider duplicate facade methods, encoders and scalar contracts based on actual use. No comparative benchmark gate: the wrapper is a thin layer over PDO and its measured overhead is already recorded. Measure again only if a change adds work on the execution path or a consumer reports a cost.
+
+**P2 — PostgreSQL tooling experiment (separate project).** Pin pglifecycle; validate pull/build/restore/diff and migrations with actual data. Confirm deployment safety and schema coverage. Start generation of rows and index-aware gateways only after this evidence. Keep YAML and generation out of kaly-db production runtime.
+
+**Open questions, answered by P1 evidence only:**
+
+1. Strict scalar/missing-row semantics: comfortable in practice? No second scalar method without a real use case.
+2. Dynamic filters: if needed, prefer a tiny `Sql::and/or/in` layer with explicit grouping and a false predicate for empty IN; no placeholder rewriting or implicit array expansion.
+3. SQL files: start with app-local `file_get_contents`; no public `Queries` API before naming/path-safety needs are known.
+4. Mapping: application or generated static mapping over a runtime hydrator.
+5. Lazy entry points: keep both `Closure(): PDO` and `connect()` only if consumers need both. kaly-tasks' current closure may resolve on each statement, unlike the cached factory, so do not substitute blindly; prove transaction-sharing and reservation semantics on all three engines first.
+6. `encoders` naming and a possible date shortcut.
+
+Decided, not open: no general guard around `iterate()` (it would forbid valid buffered use, add state and still miss native PDO access); PHP 8.4 stays the minimum (`docs/design.md`).
+
+Do not start P2 implementation until the first package's runtime is useful and its public surface is reasonably stable. Do not turn the roadmap into an automatic feature backlog.
+
+## Testing
+
+- `composer test:unit` (pure contracts and PDO doubles)
+- `php -d zend.assertions=-1 vendor/bin/kaly-tests --tests=tests/unit`
+- `KALY_DB_REQUIRE_DRIVER=1 composer test` (SQLite by default)
+- `docker compose -f compose.test.yml run --rm --build php` runs every engine on PHP 8.4 with PostgreSQL 18 (`PHP_VERSION=8.5|8.6`, `POSTGRES_VERSION=19` to override).
+- `composer check` (Mago format/lint/analyze, unit tests)
+- `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER`, `KALY_DB_TEST_PASSWORD` for other engines. Use disposable DBs; no destructive test reset of a user's schema.
+- `composer bench` (optional; real SQLite needed). Never claim a benchmark without running it.
+- `PHP_VERSION=8.4|8.5 docker compose -f benchmarks/streaming/compose.yml run --rm --build php` reproduces the large-results and PHP 8.5 spike (`docs/streaming.md`). Measure memory as process RSS, not `memory_get_peak_usage()`.
+- CI must fail on a missing expected driver. Include real engine evidence for binding, nulls, transaction and mutation changes.
+
+Before reporting completion, state what changed, what was tested (and on which drivers), what was skipped, what API decisions remain provisional and what actual consumer evidence exists. Prefer a small, reviewed patch over broad speculative implementation.

@@ -1,0 +1,44 @@
+# Disposable test engines: no host ports, data in tmpfs.
+# docker compose -f compose.test.yml run --rm --build php; docker compose -f compose.test.yml down
+# Override versions with PHP_VERSION=8.6 and POSTGRES_VERSION=19.
+services:
+  php:
+    build:
+      context: .
+      dockerfile: tests/docker/Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.4}
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+    environment:
+      KALY_DB_REQUIRE_DRIVER: '1'
+      KALY_DB_TEST_USER: kaly
+      KALY_DB_TEST_PASSWORD: test-password
+    command: sh tests/docker/run-all.sh
+    depends_on:
+      postgres: { condition: service_healthy }
+      mysql: { condition: service_healthy }
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-18}
+    environment:
+      POSTGRES_USER: kaly
+      POSTGRES_PASSWORD: test-password
+      POSTGRES_DB: kaly_test
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'kaly', '-d', 'kaly_test']
+      interval: 2s
+      retries: 30
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root-test-password
+      MYSQL_DATABASE: kaly_test
+      MYSQL_USER: kaly
+      MYSQL_PASSWORD: test-password
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '--silent']
+      interval: 2s
+      retries: 60

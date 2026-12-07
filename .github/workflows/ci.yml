@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        php: ['8.4', '8.5', '8.6']
+    runs-on: ${{ matrix.os }}
+    env:
+      KALY_DB_REQUIRE_DRIVER: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer format:check
+      - run: composer mago:lint
+      - run: composer analyze
+      - run: composer test
+      - run: php -d zend.assertions=-1 vendor/bin/kaly-tests
+  servers:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Lowest supported PHP with the current PostgreSQL; newest PHP with the newest PostgreSQL.
+        include:
+          - { php: '8.4', postgres: '18' }
+          - { php: '8.6', postgres: '19' }
+    name: servers (PHP ${{ matrix.php }}, PostgreSQL ${{ matrix.postgres }}, MySQL 8.4)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: kaly
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: kaly_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kaly -d kaly_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root-test-password
+          MYSQL_DATABASE: kaly_test
+          MYSQL_USER: kaly
+          MYSQL_PASSWORD: test-password
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      KALY_DB_REQUIRE_DRIVER: '1'
+      KALY_DB_TEST_USER: kaly
+      KALY_DB_TEST_PASSWORD: test-password
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_pgsql, pdo_mysql
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+      - name: PostgreSQL integration
+        env:
+          KALY_DB_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_test'
+        run: php -d zend.assertions=-1 vendor/bin/kaly-tests
+      - name: MySQL integration
+        env:
+          KALY_DB_TEST_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=kaly_test;charset=utf8mb4'
+        run: php -d zend.assertions=-1 vendor/bin/kaly-tests

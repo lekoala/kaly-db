@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+# Keep the Composer dist archive to the runtime library and its docs.
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/AGENTS.md export-ignore
+/benchmarks export-ignore
+/compose.test.yml export-ignore
+/examples export-ignore
+/mago.toml export-ignore
+/tests export-ignore

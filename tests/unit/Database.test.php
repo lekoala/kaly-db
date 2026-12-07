@@ -1,0 +1,250 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Db\Database;
+use Kaly\Db\QueryEvent;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+/** A tiny statement double verifies binding/fetch/cleanup without claiming driver coverage. */
+final class RecordingStatement extends PDOStatement
+{
+    public array $bindings = [];
+    /** @var list<array<string,mixed>> */
+    public array $rows = [];
+    public bool $closed = false;
+
+    public function __construct() {}
+
+    public function bindValue(string|int $param, mixed $value, int $type = PDO::PARAM_STR): bool
+    {
+        $this->bindings[$param] = [$value, $type];
+        return true;
+    }
+
+    public function execute(?array $params = null): bool
+    {
+        return true;
+    }
+
+    public function fetch(int $mode = PDO::FETCH_DEFAULT, int $cursorOrientation = PDO::FETCH_ORI_NEXT, int $cursorOffset = 0): mixed
+    {
+        if ($this->rows === []) {
+            return false;
+        }
+        $row = array_shift($this->rows);
+        return $mode === PDO::FETCH_NUM ? array_values($row) : $row;
+    }
+
+    public function closeCursor(): bool
+    {
+        $this->closed = true;
+        return true;
+    }
+
+    public function rowCount(): int
+    {
+        return 1;
+    }
+}
+
+final class RecordingPdo extends PDO
+{
+    public RecordingStatement $statement;
+    public bool $active = false;
+    public bool $failRollback = false;
+    public bool $failPrepare = false;
+    public int $driverLookups = 0;
+
+    public function __construct()
+    {
+        $this->statement = new RecordingStatement();
+    }
+
+    public function getAttribute(int $attribute): mixed
+    {
+        if ($attribute === PDO::ATTR_ERRMODE) {
+            return PDO::ERRMODE_EXCEPTION;
+        }
+        ++$this->driverLookups;
+        return 'sqlite';
+    }
+
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        if ($this->failPrepare) {
+            throw new PDOException('prepare failed');
+        }
+        return $this->statement;
+    }
+
+    public function lastInsertId(?string $name = null): string|false
+    {
+        return $name === null ? '9223372036854775808' : false;
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->active;
+    }
+
+    public function beginTransaction(): bool
+    {
+        return $this->active = true;
+    }
+
+    public function commit(): bool
+    {
+        $this->active = false;
+        return true;
+    }
+
+    public function rollBack(): bool
+    {
+        if ($this->failRollback) {
+            throw new RuntimeException('rollback failed');
+        }
+        $this->active = false;
+        return true;
+    }
+}
+
+return [
+    test('construction is lazy; an empty batch does not connect', static function (): void {
+        $calls = 0;
+        $db = new Database(static function () use (&$calls): PDO {
+            ++$calls;
+            throw new RuntimeException('not connected');
+        });
+        $table = $db->table('posts');
+        expect($table->insertMany([]))->toBe(0);
+        expect($calls)->toBe(0);
+        expect($db->pdo(...))->toThrow(RuntimeException::class);
+        expect($calls)->toBe(1);
+    }),
+
+    test('connect() from a DSN is lazy and fails on first use', static function (): void {
+        $db = Database::connect('kaly-missing-driver:nowhere', 'user', 'secret');
+        $table = $db->table('posts');
+        expect($table->insertMany([]))->toBe(0);
+        expect($db->pdo(...))->toThrow(PDOException::class);
+    }),
+
+    test('named and positional binding use PDO types', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $db->perform('SQL', ['active' => false, 'id' => 5]);
+        expect($pdo->statement->bindings)->toBe([':active' => [false, PDO::PARAM_BOOL], ':id' => [5, PDO::PARAM_INT]]);
+        $pdo->statement->bindings = [];
+        $db->perform('SQL', [null, 'x']);
+        expect($pdo->statement->bindings)->toBe([1 => [null, PDO::PARAM_NULL], 2 => ['x', PDO::PARAM_STR]]);
+        expect(static fn() => $db->perform('SQL', [1 => 'x']))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $db->perform('SQL', [':id' => 1]))->toThrow(InvalidArgumentException::class);
+    }),
+    test('scalar false, null and missing row remain distinct; cursor closes', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $pdo->statement->rows = [['value' => false]];
+        expect($db->fetchValue('SQL'))->toBe(false);
+        expect($pdo->statement->closed)->toBe(true);
+        $pdo->statement->rows = [['value' => null]];
+        expect($db->fetchValue('SQL'))->toBe(null);
+        expect(static fn() => $db->fetchValue('SQL'))->toThrow(UnderflowException::class);
+    }),
+    test('transaction uses pinned factory, rejects nesting and preserves original error', static function (): void {
+        $pdo = new RecordingPdo();
+        $calls = 0;
+        $db = new Database(static function () use (&$calls, $pdo): PDO {
+            ++$calls;
+            return $pdo;
+        });
+        expect($db->transactional(static function (Database $tx) use ($pdo): int {
+            expect($tx->pdo())->toBe($pdo);
+            expect($pdo->active)->toBe(true);
+            expect(static fn() => $tx->transactional(static fn() => null))->toThrow(LogicException::class);
+            return 7;
+        }))
+            ->toBe(7);
+        expect($pdo->active)->toBe(false);
+        expect($calls)->toBe(1);
+        $pdo->failRollback = true;
+        $error = new DomainException('original');
+        try {
+            $db->transactional(static fn() => throw $error);
+        } catch (Throwable $actual) {
+            expect($actual)->toBe($error);
+            return;
+        }
+        throw new RuntimeException('Missing exception');
+    }),
+    test('observer records failure and cannot change query outcome', static function (): void {
+        $pdo = new RecordingPdo();
+        $events = [];
+        $db = new Database($pdo, observer: static function (QueryEvent $event) use (&$events): void {
+            $events[] = $event;
+            throw new RuntimeException('logger failed');
+        });
+        $db->perform('SQL');
+        expect(static fn() => $db->perform('SQL', [[]]))->toThrow(InvalidArgumentException::class);
+        expect(count($events))->toBe(2);
+        expect($events[0]->error)->toBe(null);
+        expect($events[1]->error instanceof InvalidArgumentException)->toBe(true);
+    }),
+    test('iteration closes cursor when generator is destroyed', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $pdo->statement->rows = [['id' => 1], ['id' => 2]];
+        $iterator = $db->iterate('SQL', map: static fn(array $row): int => (int) $row['id']);
+        expect($iterator->current())->toBe(1);
+        unset($iterator);
+        expect($pdo->statement->closed)->toBe(true);
+    }),
+
+    test('iterate executes on call, not on first consumption', static function (): void {
+        $pdo = new RecordingPdo();
+        $events = 0;
+        $db = new Database($pdo, observer: static function () use (&$events): void {
+            ++$events;
+        });
+        $pdo->failPrepare = true;
+        expect(static fn() => $db->iterate('SQL'))->toThrow(PDOException::class);
+        expect($events)->toBe(1);
+        $pdo->failPrepare = false;
+        $pdo->statement->rows = [['id' => 1]];
+        $iterator = $db->iterate('SQL');
+        expect($events)->toBe(2);
+        expect(iterator_to_array($iterator))->toBe([['id' => 1]]);
+        expect($pdo->statement->closed)->toBe(true);
+    }),
+    test('a transaction returning an iterator is rolled back', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        expect(static fn() => $db->transactional(static fn(Database $tx): Generator => $tx->iterate('SQL')))
+            ->toThrow(LogicException::class);
+        expect($pdo->active)->toBe(false);
+    }),
+    test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
+        $pdo = new RecordingPdo();
+        $calls = 0;
+        $db = new Database(static function () use (&$calls, $pdo): PDO {
+            ++$calls;
+            return $pdo;
+        });
+        $posts = $db->table('posts');
+        expect($calls)->toBe(0);
+        $pdo->statement->rows = [['id' => 1]];
+        expect($posts->fetchOneBy(['id' => 1]))->toBe(['id' => 1]);
+        $posts->delete(['id' => 1]);
+        $db->table('other')->update(['x' => 1], ['id' => 1]);
+        expect($calls)->toBe(1);
+        expect($pdo->driverLookups)->toBe(1);
+        expect($db->crudSql())->toBe($db->crudSql());
+    }),
+    test('lastInsertId is passed through without integer conversion', static function (): void {
+        $db = new Database(new RecordingPdo());
+        expect($db->lastInsertId())->toBe('9223372036854775808');
+        expect($db->lastInsertId('missing_seq'))->toBe(false);
+    }),
+];
