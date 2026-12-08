@@ -72,7 +72,7 @@ final class Database
      */
     public function perform(string $sql, array $params = []): PDOStatement
     {
-        $started = $this->observer === null ? 0 : hrtime(true);
+        $started = $this->observer === null ? 0.0 : (float) hrtime(true);
         $error = null;
         try {
             $statement = $this->pdo()->prepare($sql);
@@ -88,19 +88,13 @@ final class Database
             $error = $failure;
             throw $failure;
         } finally {
-            if ($this->observer !== null) {
-                try {
-                    ($this->observer)(new QueryEvent($sql, (hrtime(true) - $started) / 1e6, $error));
-
-                    // @mago-expect lint:no-empty-catch-clause
-                } catch (Throwable) {
-                    // Diagnostics must not change the result of a database operation.
-                }
-            }
+            $this->observe($sql, $started, $error);
         }
     }
 
     /**
+     * Exactly one SQL statement. Trailing statements are driver-dependent:
+     * SQLite ignores them, PostgreSQL rejects them. Use executeScript() for trusted scripts.
      * @param array<array-key,mixed> $params
      */
     public function execute(string $sql, array $params = []): int
@@ -110,6 +104,78 @@ final class Database
             return $statement->rowCount();
         } finally {
             $statement->closeCursor();
+        }
+    }
+
+    /**
+     * Run a trusted native SQL script: several statements, no bound parameters.
+     * Result rows are discarded. Statements run in order through the driver and stop at the first error.
+     * Whether earlier effects persist after an error is driver-dependent.
+     * Not wrapped in a transaction: compose with transactional() when the script must be atomic.
+     * Never build a script from user input.
+     */
+    public function executeScript(string $sql): void
+    {
+        $started = $this->observer === null ? 0.0 : (float) hrtime(true);
+        $error = null;
+        try {
+            $pdo = $this->pdo();
+            if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+                $this->executeMysqlScript($pdo, $sql);
+            } elseif ($pdo->exec($sql) === false) {
+                throw new RuntimeException('Could not execute SQL script');
+            }
+        } catch (Throwable $failure) {
+            $error = $failure;
+            throw $failure;
+        } finally {
+            $this->observe($sql, $started, $error);
+        }
+    }
+
+    /**
+     * PDO::exec() leaves MySQL result sets pending without a statement to close.
+     * Query mode exposes them so they can be drained before the connection is reused.
+     */
+    private function executeMysqlScript(PDO $pdo, string $sql): void
+    {
+        // With emulated prepares off, MySQL rejects multi-statement query(). Enable
+        // emulation only while draining; scripts have no parameters to coerce.
+        $restorePrepares = $pdo->getAttribute(PDO::ATTR_EMULATE_PREPARES) === false;
+        if ($restorePrepares) {
+            $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
+        }
+        try {
+            $statement = $pdo->query($sql);
+            if ($statement === false) {
+                throw new RuntimeException('Could not execute SQL script');
+            }
+            try {
+                $statement->closeCursor();
+                while ($statement->nextRowset()) {
+                    $statement->closeCursor();
+                }
+            } finally {
+                $statement->closeCursor();
+            }
+        } finally {
+            if ($restorePrepares) {
+                $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+            }
+        }
+    }
+
+    private function observe(string $sql, float $started, ?Throwable $error): void
+    {
+        if ($this->observer === null) {
+            return;
+        }
+        try {
+            ($this->observer)(new QueryEvent($sql, (hrtime(true) - $started) / 1e6, $error));
+
+            // @mago-expect lint:no-empty-catch-clause
+        } catch (Throwable) {
+            // Diagnostics must not change the result of a database operation.
         }
     }
 

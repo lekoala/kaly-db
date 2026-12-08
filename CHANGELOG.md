@@ -7,7 +7,8 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 - Experimental internal SQL-first schema tooling: versioned JSON catalogs and JSON Schema, strict loading, deterministic assembly, schema/prepared fingerprints, direct disposable SQLite/PostgreSQL construction and native catalog inventory.
 - Executable blog-schema examples and kaly-tests resources for lazy worker rebuilds, SQLite file-copy isolation and PostgreSQL worker databases/template clones.
 - Reproducible provisioning and sqldef comparison evidence under `experiments/`; migration engines remain optional and separate from direct construction.
-- No runtime PDO API or dependency changes.
+- `Database::executeScript()` runs trusted multi-statement SQL through native `PDO::exec()` without bound parameters. `execute()` keeps its existing behavior and is documented as a one-statement API.
+- No runtime dependency changes.
 
 ## 0.1.0
 
