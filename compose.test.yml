@@ -11,6 +11,7 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./tests:/app/tests:ro
+      - ./examples:/app/examples:ro
     environment:
       KALY_DB_REQUIRE_DRIVER: '1'
       KALY_DB_TEST_USER: kaly

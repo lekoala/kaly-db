@@ -29,7 +29,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints |
 | Lifetime | Factory resolved once and cached; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in |
-| Observation | Statement execution only; best effort; no parameter values |
+| Observation | Statement execution only; one event per `executeScript()` script; best effort; no parameter values |
 | Dependencies | PHP 8.4+ and PDO only |
 
 `PDO::ATTR_ERRMODE` must be `PDO::ERRMODE_EXCEPTION`. Driver configuration (emulated prepares, encoding, session timezone, foreign keys, timeouts) belongs to the application. Return types, affected-row counts, isolation and error codes are not unified across engines: for example, MySQL may report changed rather than matched rows, so do not infer existence from a no-op update count. Identifier quoting is not an authorization check.

@@ -56,6 +56,9 @@ final class RecordingPdo extends PDO
     public bool $active = false;
     public bool $failRollback = false;
     public bool $failPrepare = false;
+    public bool $failExec = false;
+    /** @var list<string> */
+    public array $scripts = [];
     public int $driverLookups = 0;
 
     public function __construct()
@@ -78,6 +81,15 @@ final class RecordingPdo extends PDO
             throw new PDOException('prepare failed');
         }
         return $this->statement;
+    }
+
+    public function exec(string $statement): int|false
+    {
+        $this->scripts[] = $statement;
+        if ($this->failExec) {
+            throw new PDOException('exec failed');
+        }
+        return 0;
     }
 
     public function lastInsertId(?string $name = null): string|false
@@ -191,6 +203,23 @@ return [
         expect(count($events))->toBe(2);
         expect($events[0]->error)->toBe(null);
         expect($events[1]->error instanceof InvalidArgumentException)->toBe(true);
+    }),
+    test('executeScript uses native exec and emits one event for the script', static function (): void {
+        $pdo = new RecordingPdo();
+        $events = [];
+        $db = new Database($pdo, observer: static function (QueryEvent $event) use (&$events): void {
+            $events[] = $event;
+        });
+        $script = 'CREATE TABLE posts (id INTEGER); CREATE INDEX idx_posts_id ON posts (id)';
+        $db->executeScript($script);
+        expect($pdo->scripts)->toBe([$script]);
+        expect(count($events))->toBe(1);
+        expect($events[0]->sql)->toBe($script);
+        expect($events[0]->error)->toBe(null);
+        $pdo->failExec = true;
+        expect(static fn() => $db->executeScript($script))->toThrow(PDOException::class);
+        expect(count($events))->toBe(2);
+        expect($events[1]->error instanceof PDOException)->toBe(true);
     }),
     test('iteration closes cursor when generator is destroyed', static function (): void {
         $pdo = new RecordingPdo();

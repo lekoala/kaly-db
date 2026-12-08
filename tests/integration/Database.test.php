@@ -8,6 +8,7 @@ use Kaly\Db\Sql;
 use Kaly\Db\Tests\DatabaseFixture;
 
 use function Kaly\Tests\expect;
+use function Kaly\Tests\skip;
 use function Kaly\Tests\skipIf;
 use function Kaly\Tests\test;
 
@@ -87,6 +88,65 @@ $tests = [
         }))
             ->toThrow(LogicException::class);
         expect($table->count())->toBe(2);
+    }),
+    test('executeScript runs a complete SQLite script; execute ignores a trailing statement', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        if ($fixture->driver !== 'sqlite') {
+            skip('SQLite-specific multi-statement regression');
+        }
+        $db = $fixture->db;
+        $suffix = bin2hex(random_bytes(6));
+        $tableName = 'kaly_script_' . $suffix;
+        $indexName = 'idx_kaly_script_' . $suffix;
+        $tailTable = $tableName . '_tail';
+        try {
+            $db->executeScript(
+                "CREATE TABLE $tableName (id INTEGER PRIMARY KEY, status TEXT NOT NULL, published_at TEXT NULL);"
+                . "CREATE INDEX $indexName ON $tableName (published_at) WHERE status = 'published'",
+            );
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?", [$indexName]))->toBe(1);
+
+            $db->execute("CREATE TABLE $tailTable (id INTEGER PRIMARY KEY); INSERT INTO $tailTable (id) VALUES (1)");
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tailTable"))->toBe(0);
+        } finally {
+            $db->execute("DROP TABLE IF EXISTS $tableName");
+            $db->execute("DROP TABLE IF EXISTS $tailTable");
+        }
+    }),
+    test('executeScript runs several statements in order', static function (DatabaseFixture $fixture): void {
+        $db = $fixture->db;
+        $tableName = $fixture->tableName;
+        $script =
+            "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (80, 'script', TRUE, 0, NULL);"
+            . "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (81, 'script', TRUE, 0, NULL)";
+        try {
+            $db->executeScript($script);
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName WHERE id IN (80, 81)"))->toBe(2);
+        } finally {
+            $db->execute("DELETE FROM $tableName WHERE id IN (80, 81)");
+        }
+    }),
+    test('executeScript stops at the first error and composes with transactional', static function (DatabaseFixture $fixture): void {
+        $db = $fixture->db;
+        $tableName = $fixture->tableName;
+        $script =
+            "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (90, 'script', TRUE, 0, NULL);"
+            . "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (91, 'script', TRUE, 0, NULL);"
+            . 'INSERT INTO kaly_db_missing_script_table (id) VALUES (1)';
+        $countSql = "SELECT COUNT(*) FROM $tableName WHERE id IN (90, 91)";
+
+        expect(static fn() => $db->executeScript($script))->toThrow(PDOException::class);
+        // PostgreSQL rolls back a failed simple multi-statement exec as one implicit transaction.
+        $expectedAfterError = $fixture->driver === 'pgsql' ? 0 : 2;
+        expect((int) $db->fetchValue($countSql))->toBe($expectedAfterError);
+        $db->execute("DELETE FROM $tableName WHERE id IN (90, 91)");
+
+        expect(static fn() => $db->transactional(static function (Database $tx) use ($script): void {
+            $tx->executeScript($script);
+        }))
+            ->toThrow(PDOException::class);
+        expect((int) $db->fetchValue($countSql))->toBe(0);
     }),
     test('lastInsertId returns the driver string', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
