@@ -44,6 +44,11 @@ return [
         // @mago-expect analysis:invalid-argument
         expect(static fn() => Sql::expr('x', ['named' => 1]))->toThrow(InvalidArgumentException::class);
     }),
+    test('truncate uses native whole-table SQL', static function (): void {
+        expect(new CrudSql(new Identifier('sqlite'))->truncate('public.posts')->sql)->toBe('DELETE FROM "public"."posts"');
+        expect(new CrudSql(new Identifier('pgsql'))->truncate('public.posts')->sql)->toBe('TRUNCATE TABLE "public"."posts"');
+        expect(new CrudSql(new Identifier('mysql'))->truncate('posts')->sql)->toBe('TRUNCATE TABLE `posts`');
+    }),
     test('batch insert accepts different key order but not different columns', static function (): void {
         $sql = new CrudSql(new Identifier('mysql'));
         $q = $sql->insert('posts', [['id' => 1, 'title' => 'a'], ['title' => 'b', 'id' => 2]]);

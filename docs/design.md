@@ -25,8 +25,8 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Binding | One explicit path; no SQL parsing, no automatic array expansion |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
 | Criteria | Equality, `AND`, `IS NULL` only; no fragments in `WHERE` helpers |
-| Writes | Empty values or criteria fail; bulk changes go through native SQL |
-| Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints |
+| Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
+| Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in |
 | Observation | Statement execution only after connection resolution; one event per `executeScript()` script; best effort; no parameter values |

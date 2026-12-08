@@ -6,6 +6,7 @@ namespace Kaly\Db\Internal;
 
 use InvalidArgumentException;
 use Kaly\Db\SqlFragment;
+use LogicException;
 
 /** @internal Pure SQL construction; no parsing or connection access. */
 final readonly class CrudSql
@@ -13,6 +14,11 @@ final readonly class CrudSql
     public function __construct(
         private Identifier $identifier,
     ) {}
+
+    public function driver(): string
+    {
+        return $this->identifier->driver();
+    }
 
     /**
      * @param array<string,mixed> $where
@@ -143,10 +149,25 @@ final readonly class CrudSql
         // Runtime guard kept: docblock types are not enforced by PHP.
         // @mago-expect analysis:redundant-condition-given-docblock-type,docblock-type-contradiction
         if ($where === []) {
-            throw new InvalidArgumentException('Delete requires non-empty criteria; use native SQL to delete every row');
+            throw new InvalidArgumentException('Delete requires non-empty criteria; use truncate() to delete every row');
         }
         $criteria = $this->where($where);
         return new SqlFragment('DELETE FROM ' . $this->identifier->table($table) . $criteria->sql, $criteria->params);
+    }
+
+    /**
+     * Whole-table removal is intentionally explicit. SQLite has no TRUNCATE statement;
+     * PostgreSQL and MySQL use their native operation without CASCADE or sequence options.
+     */
+    public function truncate(string $table): SqlFragment
+    {
+        $name = $this->identifier->table($table);
+        $sql = match ($this->identifier->driver()) {
+            'sqlite' => 'DELETE FROM ' . $name,
+            'pgsql', 'mysql' => 'TRUNCATE TABLE ' . $name,
+            default => throw new LogicException('CRUD is not supported for PDO driver: ' . $this->identifier->driver()),
+        };
+        return new SqlFragment($sql);
     }
 
     /**

@@ -12,13 +12,19 @@ final readonly class Identifier
 {
     private string $quote;
 
-    public function __construct(string $driver)
-    {
+    public function __construct(
+        private string $driver,
+    ) {
         $this->quote = match ($driver) {
             'sqlite', 'pgsql' => '"',
             'mysql' => '`',
             default => throw new LogicException('CRUD is not supported for PDO driver: ' . $driver),
         };
+    }
+
+    public function driver(): string
+    {
+        return $this->driver;
     }
 
     /** Validate the portable table grammar before a driver-specific quoter exists. */

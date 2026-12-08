@@ -95,13 +95,16 @@ $users->fetchOneBy(['id' => 7]);
 $users->fetchBy(['active' => true], orderBy: ['id' => 'ASC'], limit: 50, offset: 100);
 $users->update(['email' => $email], ['id' => 7]);
 $users->delete(['id' => 7]);
+$users->truncate();
 $users->exists(['email' => $email]);
 $users->count(['active' => true]);
 ```
 
 Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or upserts, write the SQL.
 
-**No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To change every row on purpose, say so in SQL: `$db->execute('DELETE FROM sessions')`.
+**No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
+
+`truncate()` is explicit whole-table removal: SQLite uses `DELETE FROM`, while PostgreSQL and MySQL use `TRUNCATE TABLE` without `CASCADE` or sequence options. Rollback, sequence and trigger consequences remain driver-specific. MySQL refuses the call inside an active transaction because `TRUNCATE` would commit it implicitly; kaly-db never falls back silently to `DELETE`. For an atomic fixture refresh on every transactional engine, wrap ordinary `DELETE` and `executeScript()` in `transactional()`.
 
 `insertMany()` sends one statement, requires the same columns in every row and returns `0` for an empty batch. Mind your driver's placeholder limit on large batches.
 
