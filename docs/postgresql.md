@@ -17,7 +17,7 @@ PostgreSQL native SQL files + catalog.json + native SQL queries
                  deterministic PHP generator (later)
                               |
                               v
-         generated rows, inputs, gateways, enums
+         generated Tables catalogs, rows, inputs, gateways, enums
                               | production runtime
                               v
                      kaly-db + optional PG encoders
@@ -42,11 +42,12 @@ Generate from a verified schema model, initially derived from native PostgreSQL 
 
 Initial targets:
 
+- Application-owned `Tables` catalog methods returning `Table<Row>` with one declared SQL table name and row mapper per table. The shape is manually validated by `examples/typed-blog.php` before any generator exists. Generated methods must support both generated row types and application-owned row classes with custom mappers.
 - Row DTOs (readonly, typed fields) and backed enums where the mapping is unambiguous.
 - Insert shape: distinguish required, optional/defaulted, nullable and generated columns. Absence and explicit null are different. Do not copy DB defaults into PHP unless deliberately chosen.
 - Update shapes with optional keys; no implicit changes or dirty tracking.
 - CRUD by primary key, including composite keys; return affected count or explicit returned row when supported.
-- Lookup methods for eligible unique constraints and B-tree indexes. No runtime reflection, relation traversal, lazy loading, identity map or Unit of Work.
+- Lookup methods for eligible unique constraints and B-tree indexes. Generation must not infer application ordering or claim index use without schema evidence. No runtime reflection, relation traversal, lazy loading, identity map or Unit of Work.
 
 Example generated API, not a promised signature:
 

@@ -12,6 +12,26 @@ use function Kaly\Tests\skip;
 use function Kaly\Tests\skipIf;
 use function Kaly\Tests\test;
 
+enum IntegrationStatus: string
+{
+    case Draft = 'draft';
+    case Published = 'published';
+}
+
+final readonly class IntegrationPostRow
+{
+    public function __construct(
+        public int $id,
+        public string $title,
+    ) {}
+
+    /** @param array<array-key,mixed> $row */
+    public static function fromRow(array $row): self
+    {
+        return new self((int) $row['id'], (string) $row['title']);
+    }
+}
+
 $tests = [
     test('CRUD, NULL, bool, limit, expression, clock', static function (DatabaseFixture $fixture): void {
         $table = $fixture->table;
@@ -30,6 +50,57 @@ $tests = [
         expect((int) ($table->fetchOneBy(['id' => 1])['views'] ?? null))->toBe(2);
         expect($table->delete(['id' => 1]))->toBe(1);
         expect($table->fetchOneBy(['id' => 1]))->toBe(null);
+    }),
+    test('table-level mapper maps multiple and single rows only on row reads', static function (DatabaseFixture $fixture): void {
+        $mappedCalls = 0;
+        /** @var callable(array<string,mixed>):IntegrationPostRow $mapper */
+        $mapper = static function (array $row) use (&$mappedCalls): IntegrationPostRow {
+            ++$mappedCalls;
+            return IntegrationPostRow::fromRow($row);
+        };
+        $table = $fixture->db->table($fixture->tableName, map: $mapper);
+
+        $rows = $table->fetchAll(orderBy: ['id' => 'ASC']);
+        expect(count($rows))->toBe(2);
+        expect($rows[0] instanceof IntegrationPostRow)->toBe(true);
+        expect($rows[0]->id)->toBe(1);
+        expect($rows[1]->title)->toBe("O'Reilly");
+
+        $one = $table->fetchOneBy(['id' => 1]);
+        expect($one instanceof IntegrationPostRow)->toBe(true);
+        expect($one?->title)->toBe('first');
+        expect($table->fetchOneBy(['id' => 999]))->toBe(null);
+        expect($table->fetchBy(['id' => 999]))->toBe([]);
+        expect($mappedCalls)->toBe(3);
+
+        $beforeWrites = $mappedCalls;
+        expect($table->count())->toBe(2);
+        expect($table->exists())->toBe(true);
+        expect($table->insert(['id' => 3, 'title' => 'write', 'active' => true, 'views' => 0]))->toBe(1);
+        expect($table->update(['title' => 'written'], ['id' => 3]))->toBe(1);
+        expect($table->delete(['id' => 3]))->toBe(1);
+        expect($mappedCalls)->toBe($beforeWrites);
+    }),
+    test('backed enums bind in table criteria', static function (DatabaseFixture $fixture): void {
+        $db = $fixture->db;
+        $tableName = 'kaly_db_enum_' . bin2hex(random_bytes(6));
+        $db->execute("CREATE TEMPORARY TABLE $tableName (id INTEGER PRIMARY KEY, status VARCHAR(20) NOT NULL, label VARCHAR(20) NOT NULL)");
+        $table = $db->table($tableName);
+        $table->insertMany([
+            ['id' => 1, 'status' => IntegrationStatus::Draft, 'label' => 'draft'],
+            ['id' => 2, 'status' => IntegrationStatus::Published, 'label' => 'published'],
+        ]);
+        $rows = $table->fetchBy(['status' => IntegrationStatus::Published]);
+        expect(count($rows))->toBe(1);
+        expect($rows[0]['label'] ?? null)->toBe('published');
+    }),
+    test('table mapper exceptions propagate from row reads', static function (DatabaseFixture $fixture): void {
+        $failure = new DomainException('invalid row');
+        $table = $fixture->db->table($fixture->tableName, map: static function (array $row) use ($failure): never {
+            throw $failure;
+        });
+        expect($table->fetchBy(...))->toThrow(DomainException::class);
+        expect(static fn() => $table->fetchOneBy(['id' => 1]))->toThrow(DomainException::class);
     }),
     test('truncate empties the table explicitly', static function (DatabaseFixture $fixture): void {
         $table = $fixture->table;

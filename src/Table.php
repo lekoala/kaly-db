@@ -11,37 +11,69 @@ use UnexpectedValueException;
 /**
  * Simple CRUD on a named table: AND-combined equality and IS NULL criteria.
  * Not a schema-aware repository or entity. Does not connect until an operation runs.
+ * @template T
  */
 final readonly class Table
 {
+    /** @var (callable(array<string,mixed>):T)|null */
+    private mixed $map;
+
+    /**
+     * @param (callable(array<string,mixed>):T)|null $map
+     */
     public function __construct(
         private Database $db,
         private string $name,
+        ?callable $map = null,
     ) {
         Identifier::validateTableName($name);
+        $this->map = $map;
     }
 
     /**
+     * All rows. Ordering is explicit: without `$orderBy`, the database chooses the order.
+     * @param array<string,string> $orderBy
+     * @return list<T>
+     */
+    public function fetchAll(array $orderBy = []): array
+    {
+        return $this->fetchBy([], $orderBy);
+    }
+
+    /**
+     * Rows matching equality and IS NULL criteria combined with AND. Empty criteria select all rows.
+     * Ordering is explicit: without `$orderBy`, the database chooses the order.
      * @param array<string,mixed> $where
      * @param array<string,string> $orderBy
-     * @return list<array<string,mixed>>
+     * @return list<T>
      */
     public function fetchBy(array $where = [], array $orderBy = [], ?int $limit = null, int $offset = 0): array
     {
         $query = $this->db->crudSql()->select($this->name, $where, $orderBy, $limit, $offset);
-        return $this->db->fetchAll($query->sql, $query->params);
+        if ($this->map === null) {
+            /** @var list<T> $rows */
+            $rows = $this->db->fetchAll($query->sql, $query->params);
+            return $rows;
+        }
+        return $this->db->fetchAll($query->sql, $query->params, $this->map);
     }
 
     /**
-     * First matching row, or null. Does not prove uniqueness.
+     * First row matching equality and IS NULL criteria combined with AND, or null.
+     * Does not prove uniqueness. Ordering is explicit: without `$orderBy`, first is database-defined.
      * @param array<string,mixed> $where
      * @param array<string,string> $orderBy
-     * @return array<string,mixed>|null
+     * @return T|null
      */
-    public function fetchOneBy(array $where, array $orderBy = []): ?array
+    public function fetchOneBy(array $where, array $orderBy = []): mixed
     {
         $query = $this->db->crudSql()->select($this->name, $where, $orderBy, 1, 0);
-        return $this->db->fetchOne($query->sql, $query->params);
+        if ($this->map === null) {
+            /** @var T|null $row */
+            $row = $this->db->fetchOne($query->sql, $query->params);
+            return $row;
+        }
+        return $this->db->fetchOne($query->sql, $query->params, $this->map);
     }
 
     /**
@@ -106,6 +138,7 @@ final readonly class Table
     }
 
     /**
+     * Count rows matching equality and IS NULL criteria combined with AND. Empty criteria count all rows.
      * @param array<string,mixed> $where
      */
     public function count(array $where = []): int
@@ -122,6 +155,7 @@ final readonly class Table
     }
 
     /**
+     * Whether a row matches equality and IS NULL criteria combined with AND. Empty criteria check the whole table.
      * @param array<string,mixed> $where
      */
     public function exists(array $where = []): bool

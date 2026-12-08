@@ -30,8 +30,8 @@ final readonly class CrudSql
             throw new InvalidArgumentException('Invalid limit or offset (offset requires limit)');
         }
         $criteria = $this->where($where);
-        $sql = 'SELECT * FROM ' . $this->identifier->table($table) . $criteria->sql;
-        $params = $criteria->params;
+        $sql = 'SELECT * FROM ' . $this->identifier->table($table) . $criteria['sql'];
+        $params = $criteria['params'];
         if ($orderBy !== []) {
             $orders = [];
             foreach ($orderBy as $column => $direction) {
@@ -59,7 +59,7 @@ final readonly class CrudSql
     public function count(string $table, array $where): SqlFragment
     {
         $criteria = $this->where($where);
-        return new SqlFragment('SELECT COUNT(*) FROM ' . $this->identifier->table($table) . $criteria->sql, $criteria->params);
+        return new SqlFragment('SELECT COUNT(*) FROM ' . $this->identifier->table($table) . $criteria['sql'], $criteria['params']);
     }
 
     /**
@@ -68,7 +68,7 @@ final readonly class CrudSql
     public function exists(string $table, array $where): SqlFragment
     {
         $criteria = $this->where($where);
-        return new SqlFragment('SELECT 1 FROM ' . $this->identifier->table($table) . $criteria->sql . ' LIMIT 1', $criteria->params);
+        return new SqlFragment('SELECT 1 FROM ' . $this->identifier->table($table) . $criteria['sql'] . ' LIMIT 1', $criteria['params']);
     }
 
     /**
@@ -135,10 +135,13 @@ final readonly class CrudSql
             $assignments[] = $this->column($column) . ' = ' . $this->value($value, $params);
         }
         $criteria = $this->where($where);
-        return new SqlFragment('UPDATE ' . $this->identifier->table($table) . ' SET ' . implode(', ', $assignments) . $criteria->sql, [
-            ...$params,
-            ...$criteria->params,
-        ]);
+        return new SqlFragment(
+            'UPDATE ' . $this->identifier->table($table) . ' SET ' . implode(', ', $assignments) . $criteria['sql'],
+            [
+                ...$params,
+                ...$criteria['params'],
+            ],
+        );
     }
 
     /**
@@ -152,7 +155,7 @@ final readonly class CrudSql
             throw new InvalidArgumentException('Delete requires non-empty criteria; use truncate() to delete every row');
         }
         $criteria = $this->where($where);
-        return new SqlFragment('DELETE FROM ' . $this->identifier->table($table) . $criteria->sql, $criteria->params);
+        return new SqlFragment('DELETE FROM ' . $this->identifier->table($table) . $criteria['sql'], $criteria['params']);
     }
 
     /**
@@ -172,12 +175,12 @@ final readonly class CrudSql
 
     /**
      * @param array<string,mixed> $where
+     * @return array{sql:string,params:list<mixed>}
      */
-    private function where(array $where): SqlFragment
+    private function where(array $where): array
     {
         if ($where === []) {
-            // Single whitespace is not a valid public fragment; use a harmless true predicate.
-            return new SqlFragment(' WHERE 1 = 1');
+            return ['sql' => '', 'params' => []];
         }
         $parts = [];
         $params = [];
@@ -193,7 +196,7 @@ final readonly class CrudSql
                 $params[] = $value;
             }
         }
-        return new SqlFragment(' WHERE ' . implode(' AND ', $parts), $params);
+        return ['sql' => ' WHERE ' . implode(' AND ', $parts), 'params' => $params];
     }
 
     private function column(int|string $column): string

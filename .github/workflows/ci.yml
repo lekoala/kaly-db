@@ -30,6 +30,7 @@ jobs:
       - run: composer test
       - run: php -d zend.assertions=-1 vendor/bin/kaly-tests
       - run: php examples/blog.php
+      - run: php examples/typed-blog.php
   servers:
     strategy:
       fail-fast: false

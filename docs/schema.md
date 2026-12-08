@@ -120,7 +120,7 @@ The database name in `KALY_DB_TEST_DSN` must contain `test` unless `KALY_DB_TEST
 
 ## Independent verification
 
-`SchemaInventory` reads native PostgreSQL and SQLite catalogs. It captures tables, columns, defaults, identity/generated markers, constraints, indexes, views and PostgreSQL enum labels. Coverage is intentionally incomplete in this slice: extensions, sequences, triggers, functions, policies and other objects are not yet modeled. It is experimental verification input for direct-vs-migrated comparison and later code generation input; it is not a SQL parser or portable schema abstraction.
+`SchemaInventory` reads native PostgreSQL and SQLite catalogs. It captures tables, columns, defaults, identity/generated markers, constraints, indexes, views and PostgreSQL enum labels. Coverage is intentionally incomplete in this slice: extensions, sequences, triggers, functions, policies and other objects are not yet modeled. It is experimental verification input for direct-vs-migrated comparison and later code generation input; it is not a SQL parser or portable schema abstraction. The first intended generated artifact is the application-owned `Tables` catalog shape validated manually in `examples/typed-blog.php`, before richer rows, input shapes or index-backed methods.
 
 An inventory fingerprint only compares the covered objects. It is not exhaustive proof that two schemas are equivalent. A successful migration-tool diff is not sufficient proof either. The comparison scripts also check native inventories and behavior of important constraints:
 

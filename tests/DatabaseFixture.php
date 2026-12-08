@@ -12,6 +12,9 @@ use RuntimeException;
 
 final readonly class DatabaseFixture
 {
+    /**
+     * @param Table<array<string,mixed>> $table
+     */
     private function __construct(
         public Database $db,
         public Table $table,

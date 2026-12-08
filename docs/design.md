@@ -7,7 +7,7 @@ PDO already executes native SQL well. kaly-db removes the repetitive prepare/bin
 ## Architecture
 
 - `Database`: wraps an existing PDO, resolves a factory on first use, or connects on first use from a DSN (`Database::connect()`). A returned handle is pinned even when validation rejects it; a factory that throws may be retried. One execution path for binding, fetching, mapping, top-level transactions and optional observation.
-- `Table`: the only CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`.
+- `Table`: the only CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`. An optional explicit row mapper affects row reads only; writes remain arrays and criteria.
 - `Parameter`, `ParameterEncoder`, `DateTimeEncoder`: explicit input conversion, including JSON bound as text. Driver output is left untouched.
 - `Sql`, `SqlFragment`: developer-written SQL expressions with bound positional values, accepted in insert/update values.
 - `Kaly\Db\Internal`: implementation details, outside the compatibility promise.
@@ -19,12 +19,12 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Topic | Choice |
 |---|---|
 | Portability | Same CRUD helpers on SQLite, PostgreSQL, MySQL; your SQL is not translated |
-| Fetch mode | Associative rows; numeric rows internally for scalars and pairs |
+| Fetch mode | Associative rows by default; explicit table-level mapping for typed rows; numeric rows internally for scalars and pairs |
 | Missing row | `fetchOne` returns `null`; `fetchValue` throws |
 | Cardinality | "First row" is not a uniqueness check; rely on database constraints |
 | Binding | One explicit path; no SQL parsing, no automatic array expansion |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
-| Criteria | Equality, `AND`, `IS NULL` only; no fragments in `WHERE` helpers |
+| Criteria | Equality, `AND`, `IS NULL` only; empty read criteria mean all rows; no fragments in `WHERE` helpers |
 | Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
@@ -51,4 +51,4 @@ Revisit the minimum when PHP 8.4 nears the end of its security support, when kal
 
 ## Out of scope
 
-Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder and migrations. Native SQL remains the answer for anything beyond simple CRUD. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).
+Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder, runtime table registries and migrations. Native SQL remains the answer for anything beyond simple CRUD. Application-owned typed `Tables` catalogs are ordinary PHP and may become generated artifacts; they are not an ORM or runtime framework. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).
