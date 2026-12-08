@@ -10,6 +10,7 @@ use RuntimeException;
 
 use function bin2hex;
 use function copy;
+use function is_file;
 use function random_bytes;
 use function unlink;
 
@@ -27,7 +28,7 @@ abstract class SqliteFileDatabase
     {
         $this->path = $baseline->directory . '/case-' . bin2hex(random_bytes(6)) . '.sqlite';
         if (!copy($baseline->path, $this->path)) {
-            throw new RuntimeException('Cannot copy SQLite baseline');
+            self::discardAfterFailure($this->path, new RuntimeException('Cannot copy SQLite baseline'));
         }
 
         try {
@@ -38,8 +39,7 @@ abstract class SqliteFileDatabase
         } catch (\Throwable $error) {
             $this->pdo = null;
             $this->db = null;
-            @unlink($this->path);
-            throw $error;
+            self::discardAfterFailure($this->path, $error);
         }
     }
 
@@ -65,8 +65,19 @@ abstract class SqliteFileDatabase
     {
         $this->db = null;
         $this->pdo = null;
-        if (is_file($this->path)) {
-            unlink($this->path);
+        if (!is_file($this->path)) {
+            throw new RuntimeException('SQLite test database file is missing during cleanup: ' . $this->path);
         }
+        if (!unlink($this->path)) {
+            throw new RuntimeException('Cannot remove SQLite test database file: ' . $this->path);
+        }
+    }
+
+    private static function discardAfterFailure(string $path, \Throwable $error): never
+    {
+        if (is_file($path) && !unlink($path)) {
+            throw new RuntimeException('SQLite test database cleanup failed after acquisition error', 0, $error);
+        }
+        throw $error;
     }
 }

@@ -8,6 +8,7 @@ use Kaly\Db\Database;
 use Kaly\Db\Schema\SchemaBuilder;
 use PDO;
 use RuntimeException;
+use Throwable;
 
 use function getenv;
 use function hash;
@@ -38,35 +39,40 @@ final class PostgresWorkerDatabase
     {
         $serverDsn = PostgresServer::dsn();
         PostgresServer::assertDisposable($serverDsn);
+        $schema = BlogSchema::postgres();
         $name = 'kalyblog_' . substr(hash('sha256', $runId), 0, 12) . '_w' . $workerId;
         $template = getenv('KALY_DB_TEST_PG_TEMPLATE');
         $template = is_string($template) && $template !== '' ? $template : null;
 
+        $created = false;
         $admin = PostgresServer::connect($serverDsn);
         try {
-            if ($template !== null) {
-                $admin->exec('CREATE DATABASE ' . self::ident($name) . ' TEMPLATE ' . self::ident($template));
-                $schema = BlogSchema::postgres();
-            } else {
-                $admin->exec('CREATE DATABASE ' . self::ident($name));
-                $schema = BlogSchema::postgres();
+            $result = $template !== null
+                ? $admin->exec('CREATE DATABASE ' . self::ident($name) . ' TEMPLATE ' . self::ident($template))
+                : $admin->exec('CREATE DATABASE ' . self::ident($name));
+            $created = true;
+            if ($result === false) {
+                throw new RuntimeException('PostgreSQL worker database creation returned false');
             }
+        } catch (Throwable $error) {
+            if ($created) {
+                self::dropAfterFailure($name, $error);
+            }
+            throw $error;
         } finally {
             $admin = null;
         }
 
-        $dsn = PostgresServer::dsnWithDatabase($serverDsn, $name);
-        $pdo = PostgresServer::connect($dsn);
         try {
+            $dsn = PostgresServer::dsnWithDatabase($serverDsn, $name);
+            $pdo = PostgresServer::connect($dsn);
             if ($template === null) {
                 SchemaBuilder::build($pdo, $schema);
             }
 
             return new self($name, $pdo, $schema->preparedFingerprint);
-        } catch (\Throwable $error) {
-            $pdo = null;
-            self::drop($name);
-            throw $error;
+        } catch (Throwable $error) {
+            self::dropAfterFailure($name, $error);
         }
     }
 
@@ -93,6 +99,20 @@ final class PostgresWorkerDatabase
         $this->db = null;
         $this->pdo = null;
         self::drop($this->name);
+    }
+
+    private static function dropAfterFailure(string $name, Throwable $error): never
+    {
+        try {
+            self::drop($name);
+        } catch (Throwable $cleanupError) {
+            throw new RuntimeException(
+                'PostgreSQL worker database cleanup failed after acquisition error: ' . $cleanupError->getMessage(),
+                0,
+                $error,
+            );
+        }
+        throw $error;
     }
 
     private static function drop(string $name): void

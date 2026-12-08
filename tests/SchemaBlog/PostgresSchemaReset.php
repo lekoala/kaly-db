@@ -25,8 +25,16 @@ final class PostgresSchemaReset
                 throw new RuntimeException('Cannot commit PostgreSQL fixture restore');
             }
         } catch (\Throwable $error) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            try {
+                if ($pdo->inTransaction() && !$pdo->rollBack()) {
+                    throw new RuntimeException('Cannot roll back PostgreSQL fixture restore');
+                }
+            } catch (\Throwable $rollbackError) {
+                throw new RuntimeException(
+                    'PostgreSQL fixture restore failed and rollback also failed: ' . $rollbackError->getMessage(),
+                    0,
+                    $error,
+                );
             }
             throw $error;
         }

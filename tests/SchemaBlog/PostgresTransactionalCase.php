@@ -28,8 +28,8 @@ final class PostgresTransactionalCase
 
     public function release(): void
     {
-        if ($this->worker->pdo()->inTransaction()) {
-            $this->worker->pdo()->rollBack();
+        if ($this->worker->pdo()->inTransaction() && !$this->worker->pdo()->rollBack()) {
+            throw new RuntimeException('Cannot roll back PostgreSQL test transaction');
         }
     }
 }

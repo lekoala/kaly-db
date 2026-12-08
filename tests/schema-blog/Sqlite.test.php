@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Kaly\Db\Database;
+use Kaly\Db\Schema\AssembledSchema;
+use Kaly\Db\Schema\SchemaBuilder;
 use Kaly\Db\Schema\SchemaInventory;
 use Kaly\Db\Tests\SchemaBlog\SqliteCommittedDatabase;
 use Kaly\Db\Tests\SchemaBlog\SqliteTransactionalDatabase;
@@ -39,6 +41,32 @@ return [
         }
         expect($statement->fetchColumn())->toBe(3);
         $second = null;
+    }),
+
+    test('sqlite schema builder requires exceptions and rolls back invalid construction', static function (): void {
+        $invalid = new AssembledSchema(
+            driver: 'sqlite',
+            sources: [],
+            fixtures: [],
+            schemaSql: 'CREATE TABLE rollback_probe (id INTEGER PRIMARY KEY); CREATE TABLE broken (id INTEGER',
+            fixturesSql: '',
+            schemaFingerprint: str_repeat('0', 64),
+            preparedFingerprint: str_repeat('1', 64),
+        );
+
+        $silent = new PDO('sqlite::memory:');
+        $silent->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+        expect(static fn() => SchemaBuilder::build($silent, $invalid))->toThrow(LogicException::class, 'PDO::ERRMODE_EXCEPTION');
+
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        expect(static fn() => SchemaBuilder::build($pdo, $invalid))->toThrow(PDOException::class);
+        expect($pdo->inTransaction())->toBe(false);
+        $statement = $pdo->query("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'rollback_probe'");
+        if ($statement === false) {
+            throw new RuntimeException('Cannot inspect SQLite rollback result');
+        }
+        expect($statement->fetchColumn())->toBe(0);
     }),
 
     test('sqlite inventory preserves literals implicit keys and sqlite-prefixed names', static function (): void {

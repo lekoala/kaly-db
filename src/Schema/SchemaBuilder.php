@@ -33,6 +33,9 @@ final readonly class SchemaBuilder
         if (!in_array($driver, ['sqlite', 'pgsql'], true)) {
             throw new LogicException('Direct schema construction currently supports sqlite and pgsql');
         }
+        if ($pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION) {
+            throw new LogicException('Schema construction requires PDO::ERRMODE_EXCEPTION');
+        }
         if ($pdo->inTransaction()) {
             throw new LogicException('Schema construction requires a connection outside a transaction');
         }
@@ -50,13 +53,15 @@ final readonly class SchemaBuilder
             }
         } catch (Throwable $error) {
             try {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
+                if ($pdo->inTransaction() && !$pdo->rollBack()) {
+                    throw new RuntimeException('Could not roll back schema construction');
                 }
-
-                // @mago-expect lint:no-empty-catch-clause
-            } catch (Throwable) {
-                // Preserve the construction failure; the caller must discard the database.
+            } catch (Throwable $rollbackError) {
+                throw new RuntimeException(
+                    'Schema construction failed and rollback also failed: ' . $rollbackError->getMessage(),
+                    0,
+                    $error,
+                );
             }
             throw $error;
         }

@@ -38,8 +38,8 @@ final class SqliteBaseline
         if (is_dir($directory)) {
             throw new RuntimeException('SQLite baseline directory already exists: ' . $directory);
         }
-        if (!mkdir($directory, 0o777, true) && !is_dir($directory)) {
-            throw new RuntimeException('Cannot create SQLite baseline directory: ' . $directory);
+        if (!mkdir($directory, 0o700, true)) {
+            throw new RuntimeException('Cannot create owned SQLite baseline directory: ' . $directory);
         }
 
         $path = $directory . '/baseline.sqlite';
@@ -53,7 +53,15 @@ final class SqliteBaseline
 
             return new self($directory, $path, $schema->preparedFingerprint);
         } catch (\Throwable $error) {
-            self::removeDirectory($directory);
+            try {
+                self::removeDirectory($directory);
+            } catch (\Throwable $cleanupError) {
+                throw new RuntimeException(
+                    'SQLite baseline cleanup failed after acquisition error: ' . $cleanupError->getMessage(),
+                    0,
+                    $error,
+                );
+            }
             throw $error;
         }
     }
@@ -66,7 +74,7 @@ final class SqliteBaseline
     private static function removeDirectory(string $directory): void
     {
         if (!is_dir($directory)) {
-            return;
+            throw new RuntimeException('SQLite baseline directory is missing during cleanup: ' . $directory);
         }
         $iterator = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
@@ -77,11 +85,15 @@ final class SqliteBaseline
                 continue;
             }
             if ($item->isDir() && !$item->isLink()) {
-                rmdir($item->getPathname());
-            } else {
-                unlink($item->getPathname());
+                if (!rmdir($item->getPathname())) {
+                    throw new RuntimeException('Cannot remove SQLite baseline directory entry: ' . $item->getPathname());
+                }
+            } elseif (!unlink($item->getPathname())) {
+                throw new RuntimeException('Cannot remove SQLite baseline file: ' . $item->getPathname());
             }
         }
-        rmdir($directory);
+        if (!rmdir($directory)) {
+            throw new RuntimeException('Cannot remove SQLite baseline directory: ' . $directory);
+        }
     }
 }
