@@ -164,7 +164,7 @@ $db = new Database($pdo);
 $db = new Database(static fn(): PDO => createConfiguredPdo());
 ```
 
-PDO must use `ERRMODE_EXCEPTION` (the default with `connect()`). `connect()` rejects an explicit option for another error mode immediately instead of waiting for first use. Other driver settings such as native prepares, SQLite foreign keys or session timezone stay yours to configure. There is no automatic reconnection. Cloning a `Database` shares the same pinned PDO handle; use a separate factory/connection for independent work.
+PDO must use `ERRMODE_EXCEPTION` (the default with `connect()`). `connect()` rejects an explicit option for another error mode immediately instead of waiting for first use. Other driver settings such as native prepares, SQLite foreign keys or session timezone stay yours to configure. There is no automatic reconnection. After handle resolution, cloning a `Database` shares the same pinned PDO handle; cloning before resolution lets each instance resolve its own connection. Use a separate factory/connection for independent work.
 
 ## Transactions
 

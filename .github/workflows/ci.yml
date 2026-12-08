@@ -79,11 +79,11 @@ jobs:
         env:
           KALY_DB_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_test'
         run: |
-          vendor/bin/kaly-tests
+          php -d zend.assertions=1 vendor/bin/kaly-tests
           php -d zend.assertions=-1 vendor/bin/kaly-tests
       - name: MySQL integration
         env:
           KALY_DB_TEST_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=kaly_test;charset=utf8mb4'
         run: |
-          vendor/bin/kaly-tests
+          php -d zend.assertions=1 vendor/bin/kaly-tests
           php -d zend.assertions=-1 vendor/bin/kaly-tests
