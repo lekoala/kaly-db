@@ -109,7 +109,7 @@ final class Database
 
     /**
      * Run a trusted native SQL script: several statements, no bound parameters.
-     * Statements run in order through the driver and stop at the first error.
+     * Result rows are discarded. Statements run in order through the driver and stop at the first error.
      * Whether earlier effects persist after an error is driver-dependent.
      * Not wrapped in a transaction: compose with transactional() when the script must be atomic.
      * Never build a script from user input.
@@ -119,7 +119,10 @@ final class Database
         $started = $this->observer === null ? 0.0 : (float) hrtime(true);
         $error = null;
         try {
-            if ($this->pdo()->exec($sql) === false) {
+            $pdo = $this->pdo();
+            if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+                $this->executeMysqlScript($pdo, $sql);
+            } elseif ($pdo->exec($sql) === false) {
                 throw new RuntimeException('Could not execute SQL script');
             }
         } catch (Throwable $failure) {
@@ -127,6 +130,38 @@ final class Database
             throw $failure;
         } finally {
             $this->observe($sql, $started, $error);
+        }
+    }
+
+    /**
+     * PDO::exec() leaves MySQL result sets pending without a statement to close.
+     * Query mode exposes them so they can be drained before the connection is reused.
+     */
+    private function executeMysqlScript(PDO $pdo, string $sql): void
+    {
+        // With emulated prepares off, MySQL rejects multi-statement query(). Enable
+        // emulation only while draining; scripts have no parameters to coerce.
+        $restorePrepares = $pdo->getAttribute(PDO::ATTR_EMULATE_PREPARES) === false;
+        if ($restorePrepares) {
+            $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, true);
+        }
+        try {
+            $statement = $pdo->query($sql);
+            if ($statement === false) {
+                throw new RuntimeException('Could not execute SQL script');
+            }
+            try {
+                $statement->closeCursor();
+                while ($statement->nextRowset()) {
+                    $statement->closeCursor();
+                }
+            } finally {
+                $statement->closeCursor();
+            }
+        } finally {
+            if ($restorePrepares) {
+                $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+            }
         }
     }
 

@@ -68,7 +68,7 @@ A few precise semantics worth knowing:
 - `fetchValue()` keeps SQL `NULL` and `false` distinct from "no row".
 - `iterate()` surfaces SQL errors at the call site. Consume or discard the generator before running other queries on the same connection.
 - `execute()` is for exactly one statement. Trailing statements are driver-dependent: SQLite ignores them, PostgreSQL rejects them. Use `executeScript()` for schema or fixture scripts.
-- `executeScript()` passes trusted SQL to the driver through `PDO::exec()`. Statements run in order and stop at the first error. Do not rely on partial effects after an error: PostgreSQL rolls back a failed simple multi-statement exec as one implicit transaction, while SQLite and MySQL may keep earlier writes. kaly-db does not wrap the script in a transaction; compose it with `transactional()` when the script must be atomic. It takes SQL, not a file path, and must never be built from user input.
+- `executeScript()` passes trusted SQL to the driver through `PDO::exec()`; on MySQL it uses `PDO::query()` and drains driver rowsets because `exec()` would otherwise leave them pending. Script result rows are discarded. Statements run in order and stop at the first error. Do not rely on partial effects after an error: PostgreSQL rolls back a failed simple multi-statement exec as one implicit transaction, while SQLite and MySQL may keep earlier writes. kaly-db does not wrap the script in a transaction; compose it with `transactional()` when the script must be atomic. It takes SQL, not a file path, and must never be built from user input.
 - `lastInsertId()` is driver-specific. On PostgreSQL, prefer `INSERT ... RETURNING id` with `fetchValue()`.
 
 ### Large results

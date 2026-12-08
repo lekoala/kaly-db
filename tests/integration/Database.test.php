@@ -114,6 +114,24 @@ $tests = [
             $db->execute("DROP TABLE IF EXISTS $tailTable");
         }
     }),
+    test('executeScript discards result sets before the connection is reused', static function (DatabaseFixture $fixture): void {
+        $db = $fixture->db;
+        $tableName = $fixture->tableName;
+        $emulateBefore = $fixture->driver === 'mysql' ? $db->pdo()->getAttribute(PDO::ATTR_EMULATE_PREPARES) : null;
+        try {
+            $db->executeScript(
+                "SELECT id FROM $tableName WHERE id = 1;"
+                . "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (82, 'script', TRUE, 0, NULL)",
+            );
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName WHERE id = 82"))->toBe(1);
+            expect((int) $db->fetchValue('SELECT 1'))->toBe(1);
+            if ($fixture->driver === 'mysql') {
+                expect($db->pdo()->getAttribute(PDO::ATTR_EMULATE_PREPARES))->toBe($emulateBefore);
+            }
+        } finally {
+            $db->execute("DELETE FROM $tableName WHERE id = 82");
+        }
+    }),
     test('executeScript runs several statements in order', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $tableName = $fixture->tableName;
