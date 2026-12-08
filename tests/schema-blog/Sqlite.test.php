@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Kaly\Db\Database;
+use Kaly\Db\Schema\SchemaInventory;
 use Kaly\Db\Tests\SchemaBlog\SqliteCommittedDatabase;
 use Kaly\Db\Tests\SchemaBlog\SqliteTransactionalDatabase;
 
@@ -38,6 +39,29 @@ return [
         }
         expect($statement->fetchColumn())->toBe(3);
         $second = null;
+    }),
+
+    test('sqlite inventory preserves literals implicit keys and sqlite-prefixed names', static function (): void {
+        $first = new PDO('sqlite::memory:');
+        $second = new PDO('sqlite::memory:');
+        foreach ([$first, $second] as $pdo) {
+            $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        }
+
+        $first->exec("CREATE TABLE sqliteCache (id INTEGER PRIMARY KEY, payload TEXT DEFAULT 'a  b');
+            CREATE TABLE parent (id INTEGER PRIMARY KEY);
+            CREATE TABLE child (parent_id INTEGER REFERENCES parent);
+            CREATE VIEW spaced AS SELECT 'a  b' AS value;");
+        $second->exec("CREATE TABLE sqliteCache (id INTEGER PRIMARY KEY, payload TEXT DEFAULT 'a b');
+            CREATE TABLE parent (id INTEGER PRIMARY KEY);
+            CREATE TABLE child (parent_id INTEGER REFERENCES parent);
+            CREATE VIEW spaced AS SELECT 'a  b' AS value;");
+
+        $firstInventory = SchemaInventory::introspect($first);
+        $secondInventory = SchemaInventory::introspect($second);
+        expect($firstInventory->tables['sqliteCache'] ?? null)->notToBeNull();
+        expect($firstInventory->tables['child']['foreignKeys'][0]['referencedColumns'] ?? null)->toBe(['id']);
+        expect(SchemaInventory::differences($firstInventory, $secondInventory) === [])->toBe(false);
     }),
 
     test('sqlite nested transactions remain refused', static function (SqliteCommittedDatabase $case): void {

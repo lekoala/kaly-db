@@ -92,6 +92,15 @@ return [
                     'sources' => ['schema/table.sql'],
                     'metadata' => ['not-an-object-list'],
                 ],
+                ['version' => 1, 'driver' => 'sqlite', 'sources' => ['schema/table.sql'], 'fixtures' => null],
+                ['version' => 1, 'driver' => 'sqlite', 'sources' => ['schema/table.sql'], 'tables' => null],
+                ['version' => 1, 'driver' => 'sqlite', 'sources' => ['schema/table.sql'], 'metadata' => null],
+                [
+                    'version' => 1,
+                    'driver' => 'sqlite',
+                    'sources' => ['schema/table.sql'],
+                    'tables' => ['posts' => ['source' => 'schema/table.sql', 'metadata' => null]],
+                ],
             ];
             foreach ($cases as $case) {
                 $writeCatalog($sandbox, $case);
@@ -145,6 +154,16 @@ return [
             ]);
             expect(static fn() => SqlAssembler::assemble(CatalogLoader::load($sandbox->path . '/catalog.json')))
                 ->toThrow(RuntimeException::class);
+
+            $sandbox->write('fixtures/reference.sql', 'SELECT 1;');
+            $writeCatalog($sandbox, [
+                'version' => 1,
+                'driver' => 'sqlite',
+                'sources' => ['schema/table.sql'],
+                'fixtures' => ['schema/table.sql'],
+            ]);
+            expect(static fn() => SqlAssembler::assemble(CatalogLoader::load($sandbox->path . '/catalog.json')))
+                ->toThrow(RuntimeException::class, 'both source and fixture');
 
             $outside = sys_get_temp_dir() . '/kaly-db-outside-' . bin2hex(random_bytes(4)) . '.sql';
             file_put_contents($outside, 'SELECT 3;');

@@ -12,15 +12,16 @@ use RuntimeException;
 use function array_diff_key;
 use function array_intersect_key;
 use function array_values;
+use function count;
+use function ctype_space;
 use function hash;
 use function is_array;
 use function is_string;
 use function json_encode;
 use function ksort;
-use function preg_replace;
 use function sort;
 use function str_replace;
-use function trim;
+use function strlen;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -256,7 +257,7 @@ final readonly class SchemaInventory
     {
         $tables = [];
         foreach (self::rows($pdo, "SELECT name, sql FROM sqlite_master
-             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+             WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_'
              ORDER BY name") as $tableRow) {
             $name = self::string($tableRow['name'] ?? null);
             $tables[$name] = [
@@ -309,15 +310,30 @@ final readonly class SchemaInventory
         $foreignKeys = [];
         foreach (self::rows($pdo, 'PRAGMA foreign_key_list(' . self::sqliteIdent($table) . ')') as $fk) {
             $id = (int) ($fk['id'] ?? 0);
+            $referencedTable = self::string($fk['table'] ?? null);
+            $referencedColumn = $fk['to'] ?? null;
+            if ($referencedColumn === null) {
+                $referencedColumn = self::sqliteImplicitReferencedColumn($pdo, $referencedTable);
+            }
             $foreignKeys[$id]['columns'][] = self::string($fk['from'] ?? null);
-            $foreignKeys[$id]['references'] = self::string($fk['table'] ?? null);
-            $foreignKeys[$id]['referencedColumns'][] = self::string($fk['to'] ?? null);
+            $foreignKeys[$id]['references'] = $referencedTable;
+            $foreignKeys[$id]['referencedColumns'][] = self::string($referencedColumn);
             $foreignKeys[$id]['onUpdate'] = self::string($fk['on_update'] ?? null);
             $foreignKeys[$id]['onDelete'] = self::string($fk['on_delete'] ?? null);
             $foreignKeys[$id]['match'] = self::string($fk['match'] ?? null);
         }
 
         return array_values($foreignKeys);
+    }
+
+    private static function sqliteImplicitReferencedColumn(PDO $pdo, string $table): string
+    {
+        $primaryKey = self::sqlitePrimaryKey($pdo, $table);
+        if (count($primaryKey) !== 1) {
+            throw new RuntimeException('SQLite implicit foreign key references require a single-column primary key: ' . $table);
+        }
+
+        return $primaryKey[0];
     }
 
     /** @return list<array<string,mixed>> */
@@ -380,10 +396,52 @@ final readonly class SchemaInventory
         return '"' . str_replace('"', '""', $identifier) . '"';
     }
 
+    /**
+     * Collapse whitespace outside string and identifier quotes only. SQL bytes
+     * inside quotes are significant and must remain part of comparisons.
+     */
     private static function normalizeSql(string $sql): string
     {
-        $normalized = preg_replace('/\s+/', ' ', trim($sql));
-        return is_string($normalized) ? $normalized : trim($sql);
+        $normalized = '';
+        $quote = null;
+        $whitespace = false;
+        $length = strlen($sql);
+        for ($i = 0; $i < $length; $i++) {
+            $char = $sql[$i];
+            if ($quote !== null) {
+                $normalized .= $char;
+                if ($char === $quote) {
+                    if (($i + 1) < $length && $sql[$i + 1] === $quote) {
+                        $normalized .= $sql[++$i];
+                    } else {
+                        $quote = null;
+                    }
+                }
+                continue;
+            }
+
+            if ($char === "'" || $char === '"' || $char === '`') {
+                if ($whitespace && $normalized !== '') {
+                    $normalized .= ' ';
+                }
+                $whitespace = false;
+                $quote = $char;
+                $normalized .= $char;
+                continue;
+            }
+            if (ctype_space($char)) {
+                $whitespace = true;
+                continue;
+            }
+
+            if ($whitespace && $normalized !== '') {
+                $normalized .= ' ';
+            }
+            $whitespace = false;
+            $normalized .= $char;
+        }
+
+        return $normalized;
     }
 
     private static function truthy(mixed $value): bool

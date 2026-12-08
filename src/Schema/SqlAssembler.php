@@ -30,6 +30,15 @@ final readonly class SqlAssembler
     {
         $sources = self::expandSources($catalog);
         $fixtures = self::resolveFixtures($catalog);
+        $schemaPaths = [];
+        foreach ($sources as $source) {
+            $schemaPaths[$source->path] = true;
+        }
+        foreach ($fixtures as $fixture) {
+            if (isset($schemaPaths[$fixture->path])) {
+                throw new RuntimeException('Catalog SQL file cannot be both source and fixture: ' . $fixture->path);
+            }
+        }
         self::validateTableSources($catalog, $sources);
 
         $schemaSql = self::concatenate($sources);

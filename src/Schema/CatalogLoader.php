@@ -74,14 +74,18 @@ final readonly class CatalogLoader
 
         $driver = $decoded->driver;
         $metadata = [];
-        if (isset($decoded->metadata)) {
+        if (property_exists($decoded, 'metadata')) {
             if (!$decoded->metadata instanceof stdClass) {
                 throw new InvalidArgumentException('Catalog metadata must be an object');
             }
             $metadata = self::normalizeObject($decoded->metadata);
         }
         $sources = self::stringList($decoded->sources ?? null, 'sources', true);
-        $fixtures = self::stringList($decoded->fixtures ?? null, 'fixtures', false);
+        $fixturesValue = property_exists($decoded, 'fixtures') ? $decoded->fixtures : [];
+        if ($fixturesValue === null) {
+            throw new InvalidArgumentException('Catalog fixtures must be an ordered array');
+        }
+        $fixtures = self::stringList($fixturesValue, 'fixtures', false);
         foreach ($sources as $source) {
             CatalogPath::assertRelative($source, 'sources');
         }
@@ -141,7 +145,7 @@ final readonly class CatalogLoader
      */
     private static function tables(stdClass $catalog): array
     {
-        if (!isset($catalog->tables)) {
+        if (!property_exists($catalog, 'tables')) {
             return [];
         }
         if (!$catalog->tables instanceof stdClass) {
@@ -161,21 +165,23 @@ final readonly class CatalogLoader
                     throw new InvalidArgumentException("Unknown catalog table property: $name.$property");
                 }
             }
-            if (!isset($definition->source) || !is_string($definition->source) || trim($definition->source) === '') {
+            $source = $definition->source ?? null;
+            if (!is_string($source) || trim($source) === '') {
                 throw new InvalidArgumentException("Catalog table $name requires a string source");
             }
-            CatalogPath::assertRelative($definition->source, "tables.$name.source");
-            if (CatalogPath::isGlob($definition->source)) {
+            CatalogPath::assertRelative($source, "tables.$name.source");
+            if (CatalogPath::isGlob($source)) {
                 throw new InvalidArgumentException("Catalog table $name source must be an exact file, not a glob");
             }
-            if (isset($definition->metadata) && !$definition->metadata instanceof stdClass) {
-                throw new InvalidArgumentException("Catalog table $name metadata must be an object");
+            $metadata = [];
+            if (property_exists($definition, 'metadata')) {
+                if (!$definition->metadata instanceof stdClass) {
+                    throw new InvalidArgumentException("Catalog table $name metadata must be an object");
+                }
+                $metadata = self::normalizeObject($definition->metadata);
             }
 
-            $tables[$name] = new CatalogTable(
-                source: $definition->source,
-                metadata: isset($definition->metadata) ? self::normalizeObject($definition->metadata) : [],
-            );
+            $tables[$name] = new CatalogTable(source: $source, metadata: $metadata);
         }
 
         return $tables;
