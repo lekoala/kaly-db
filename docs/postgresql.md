@@ -1,36 +1,44 @@
-# Future package: kaly-db-pgsql
+# PostgreSQL schema tooling roadmap
 
-**Schema-driven, index-aware PostgreSQL persistence.** This is a roadmap, not a runtime dependency or an implemented feature of kaly-db.
+**Schema-driven, index-aware PostgreSQL persistence.** This is a roadmap for experimental development tooling in kaly-db, not a runtime dependency or a stabilized public API.
 
 ## Separation
 
 ```
-PostgreSQL schema YAML (pglifecycle) + native SQL queries
-                  | development / CI
-                  v
-         deterministic PHP generator
-                  |
-                  v
-     generated rows, inputs, gateways, enums
-                  | production runtime
-                  v
-         kaly-db + optional PG encoders
-                  |
-                  v
-              PDO / PostgreSQL
+PostgreSQL native SQL files + catalog.json + native SQL queries
+                              | development / CI
+                              v
+        deterministic assembly + disposable database construction
+                              |
+                              v
+              native catalog inventory + verification
+                              |
+                              v
+                 deterministic PHP generator (later)
+                              |
+                              v
+         generated rows, inputs, gateways, enums
+                              | production runtime
+                              v
+                     kaly-db + optional PG encoders
+                              |
+                              v
+                       PDO / PostgreSQL
 ```
 
-Use [pglifecycle](https://github.com/gmr/pglifecycle) for schema import, archive generation and DDL plans; [pgfmt](https://github.com/gmr/pgfmt) and [postgres-lsp](https://github.com/gmr/postgres-lsp) for SQL tooling. [libpgdump](https://github.com/gmr/libpgdump) and [tree-sitter-postgres](https://github.com/gmr/tree-sitter-postgres) may be useful later. Do not reimplement a PostgreSQL parser or schema diff in PHP. Prefer pinned external binaries with checksums, separate from runtime; verify platform support (Windows/WSL, Linux x64 and ARM64). No Rust binary needed for web requests.
+The source of truth is native SQL ordered by a versioned JSON catalog. Building a new disposable database is direct SQL execution and must not depend on a migration engine. sqlite3def, psqldef and pgschema remain optional diff/migration tools for existing databases. Do not reimplement a PostgreSQL parser or schema diff in PHP. Prefer pinned external binaries with checksums, separate from runtime; verify platform support (Windows/WSL, Linux x64 and ARM64). [pglifecycle](https://github.com/gmr/pglifecycle), [pgfmt](https://github.com/gmr/pgfmt), [postgres-lsp](https://github.com/gmr/postgres-lsp), [libpgdump](https://github.com/gmr/libpgdump) and [tree-sitter-postgres](https://github.com/gmr/tree-sitter-postgres) remain possible external tools, but none is the current source format.
 
-## Phase A: prove schema management
+## Phase A: prove construction, testing and migration separation
 
-Start with PostgreSQL 18 and an actual application schema. Import and build an archive, restore into a clean database, compare it with the original and demand an empty semantic deployment plan. Test enums, nullable columns, defaults, identities, generated columns, foreign keys, composite unique constraints, partial/expression indexes, range exclusion constraints, extensions, views, functions and grants. Document unsupported objects rather than silently dropping them.
+Start with PostgreSQL 18 and an actual application schema written as native SQL. Assemble it deterministically, construct disposable databases directly and test with kaly-tests worker databases or template clones. Compare direct construction with a migrated empty database using native catalog inventories and behavioral constraint checks; an empty diff from psqldef or pgschema is not sufficient evidence.
 
-YAML describes desired state; generated DDL is a proposed transition, not necessarily a safe data migration. Review SQL migrations for renames, backfills, lock durations and expand/contract deploys. CI should prove convergence with the target schema. Test data preservation and rollback/recovery strategy. Pin the schema format/version and keep deployment outside application boot. Test archive-based database provisioning against existing kaly-tests clone/template workflows; measure before assuming it is faster.
+Test enums, nullable columns, defaults, identities, generated columns, foreign keys, composite unique constraints, partial/expression indexes, range exclusion constraints, extensions, views, functions and grants. Document unsupported objects rather than silently dropping them. Keep the current psqldef generated-column export evidence reproducible and recheck exclusion-constraint idempotency instead of assuming either tool's behavior. psqldef runs must make `legacy_ignore_quotes` explicit; its default mode is part of the reproducible exclusion-churn evidence.
+
+Generated DDL from a diff tool is a proposed transition, not necessarily a safe data migration. Review SQL migrations for renames, backfills, lock durations and expand/contract deploys. CI should prove convergence with the target schema. Test data preservation and rollback/recovery strategy. Pin tool versions and hashes, and keep deployment outside application boot. Measure rebuilds, template clones and fixture resets before introducing any persistent cross-run cache.
 
 ## Phase B: conservative code generation
 
-Generate from a verified version of the pglifecycle format, not a guessed YAML dialect. Keep YAML reading separate from PHP generation: readers produce a minimal schema model (tables, columns, types, keys, indexes) consumed by the generator, so `pg_catalog` could later be an alternative source. Implement only the pglifecycle reader first. No runtime YAML parsing or schema introspection. Prefer static PHP files committed to Git, regenerated explicitly (`composer db:generate` / `db:check` are possible future commands). Require deterministic output and stale-file detection. Separate generated persistence rows from domain entities and hand-authored queries. Resolve naming collisions and unsupported types explicitly; no silent fallback to `mixed` for uncertain types.
+Generate from a verified schema model, initially derived from native PostgreSQL catalogs after direct construction. The JSON catalog supplies ordering, metadata and declared table provenance; `pg_catalog` supplies deployed facts. Keep any external YAML/object-format reader separate from PHP generation if one is ever needed. No runtime YAML parsing or runtime schema introspection in application code. Prefer static PHP files committed to Git, regenerated explicitly (`composer db:generate` / `db:check` are possible future commands). Require deterministic output and stale-file detection. Separate generated persistence rows from domain entities and hand-authored queries. Resolve naming collisions and unsupported types explicitly; no silent fallback to `mixed` for uncertain types.
 
 Initial targets:
 
@@ -53,7 +61,7 @@ The generator can use native SQL with `$db->fetchOne(..., map: PostRow::fromRow(
 
 ## Index-aware access as a structural contract
 
-Generate only access paths with a defensible index relationship. For v0, restrict to ordinary, valid, non-partial, non-expression B-tree indexes and appropriate equality semantics. Consider leftmost key prefixes; INCLUDE columns are not key columns. Uniqueness applies to the complete unique key, not arbitrary prefixes. Handle nullable unique keys (`NULLS DISTINCT` vs `NULLS NOT DISTINCT`) explicitly, including null lookups. Deduplicate equivalent access paths and method names. Do not infer support from column names alone; collation, operator class, index validity and schema must be considered. A YAML declaration also needs to match the deployed database.
+Generate only access paths with a defensible index relationship. For v0, restrict to ordinary, valid, non-partial, non-expression B-tree indexes and appropriate equality semantics. Consider leftmost key prefixes; INCLUDE columns are not key columns. Uniqueness applies to the complete unique key, not arbitrary prefixes. Handle nullable unique keys (`NULLS DISTINCT` vs `NULLS NOT DISTINCT`) explicitly, including null lookups. Deduplicate equivalent access paths and method names. Do not infer support from column names alone; collation, operator class, index validity and schema must be considered. A catalog declaration also needs to match the deployed database.
 
 Non-unique results need a deliberate bounded/paginated contract. A deterministic ORDER BY may require an extra sort or an index designed for that access path. Do not generate ORDER BY primary key on every lookup and call it index-covered. Distinguish index-compatible filters, order-compatible scans and index-only scans. None guarantees that the PostgreSQL planner will select an index. Test meaningful plans with representative data and statistics, without blindly asserting every query uses an index scan.
 
@@ -76,4 +84,4 @@ Explore SQL-file codegen or sqlc-style typed queries only after the basic gatewa
 
 ## Non-goals
 
-No mandatory PostgreSQL dependency for kaly-db; no YAML runtime, portable schema API, ORM, query language, migration engine, or promise that every index-backed method is fast. The PostgreSQL extension may eventually split its development tooling from its optional runtime helpers if real deployment needs justify it.
+No mandatory PostgreSQL dependency for kaly-db; no YAML runtime, portable schema API, ORM, query language, custom migration diff engine, or promise that every index-backed method is fast. Schema construction and verification stay development tooling unless real consumer evidence justifies a small public API. The PostgreSQL tooling may eventually split its development dependencies from optional runtime helpers if real deployment needs justify it.

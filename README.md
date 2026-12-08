@@ -4,7 +4,7 @@
 
 A small PHP 8.4+ library around native PDO: one-line queries with bound parameters, simple CRUD on a table, explicit transactions. You keep writing SQL; kaly-db removes the prepare/bind/fetch ceremony around it.
 
-- Native SQL first, no query builder, no ORM, no schema layer.
+- Native SQL first, no query builder, no ORM, no runtime schema layer.
 - Strict and predictable: explicit binding types, no silent conversions, empty write criteria rejected.
 - Works with SQLite, PostgreSQL and MySQL, tested against each.
 - No dependency beyond `ext-pdo`. Framework-agnostic.
@@ -190,12 +190,21 @@ $db = Database::connect($dsn, observer: static function (QueryEvent $event): voi
 
 One event per executed statement. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
 
+## Experimental schema catalogs
+
+kaly-db 0.2 also contains internal SQL-first schema tooling: a versioned JSON catalog, deterministic assembly, distinct schema/prepared fingerprints and direct construction of disposable SQLite/PostgreSQL databases. It does not require sqldef, pgschema or any migration engine for new test databases, and it does not change the PDO runtime.
+
+See the [schema catalog guide](docs/schema.md), the executable blog example under `examples/blog-schema`, and the kaly-tests resources under `tests/schema-blog`.
+
 ## Development
 
 ```sh
 composer test:unit   # no database needed
-composer test        # SQLite in memory
+composer test        # SQLite in memory, including schema-blog SQLite cases
+composer test:schema-blog       # schema construction tests; PostgreSQL cases skip without a DSN
+composer test:schema-postgres   # PostgreSQL template + worker clones, requires disposable env
 composer check       # Mago format, lint and analysis, then unit tests
+composer bench:provisioning     # optional rebuild/copy/clone/reset measurements
 
 # Every engine (SQLite, PostgreSQL 18, MySQL 8.4) on PHP 8.4
 # Override with PHP_VERSION=8.5|8.6 and POSTGRES_VERSION=19
@@ -205,7 +214,7 @@ docker compose -f compose.test.yml down
 
 To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
 
-More: [design notes](docs/design.md), [test matrix](docs/validation.md), [PostgreSQL roadmap](docs/postgresql.md).
+More: [design notes](docs/design.md), [schema catalogs](docs/schema.md), [test matrix](docs/validation.md), [PostgreSQL roadmap](docs/postgresql.md).
 
 ## Versioning
 

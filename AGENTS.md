@@ -2,9 +2,9 @@
 
 ## Mission
 
-Build a small, strict PDO companion. Less boilerplate for native SQL and ordinary CRUD, not a new DBAL. It must be useful on its own for SQLite, PostgreSQL and MySQL and independent of Kaly. A separate future `kaly-db-pgsql` package will explore schema-driven, index-aware PHP generation using pglifecycle and native PostgreSQL tooling. Do not implement that future package here.
+Build a small, strict PDO companion. Less boilerplate for native SQL and ordinary CRUD, not a new DBAL. It must be useful on its own for SQLite, PostgreSQL and MySQL and independent of Kaly. kaly-db 0.2 additionally explores SQL-first schema catalogs, direct disposable-database construction and native catalog verification as internal development tooling. Migration diff engines remain optional external tools; do not implement one in PHP.
 
-Read `README.md`, `docs/design.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
+Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
 
 ## How to work
 
@@ -22,7 +22,7 @@ Read `README.md`, `docs/design.md`, and `docs/postgresql.md` before proposing ch
 - SQL and parameter arrays are separate. One calling convention: list or named map, not variadic aliases. No parser or automatic SQL placeholder expansion. Explicit fragments may contain developer-authored SQL only, with bound positional values.
 - Bind values explicitly; reject ambiguous types. Object encoding is opt-in or explicitly typed. No implicit JSON, array, object stringification, time or numeric coercion. No application Clock in the database layer.
 - Quote validated identifiers per driver; reject invalid identifiers rather than normalizing. User-selected column/table/sort names must be allowlisted by the application. No raw user SQL. Test injection-shaped values and invalid identifiers.
-- CRUD is simple equality/AND/IS NULL, with ordering and bounded reads when needed. Empty write criteria fail. Do not implement generic joins, operator trees, relation traversal, magic finders, schema discovery, unit of work, query builder or migration engine. Native SQL remains the escape hatch.
+- CRUD is simple equality/AND/IS NULL, with ordering and bounded reads when needed. Empty write criteria fail. Do not implement generic joins, operator trees, relation traversal, magic finders, runtime schema discovery, unit of work, query builder or migration engine. Native SQL remains the escape hatch. Schema-catalog assembly must not parse SQL; native catalog inventory is verification input, not a runtime schema API.
 - Transaction callback uses the same pinned handle. Existing transaction is refused, no hidden joins/savepoints or retries. Preserve original failures if rollback fails. Explicitly document lifetime and limitations (DDL, Fiber/concurrent use, cursor lifetime). Do not use assertions for correctness or security.
 - PDO output is driver-specific. `fetchOne` means first, `fetchValue` distinguishes missing row from false and NULL. Do not normalize result types globally. Mapping is explicit, ordinary PHP.
 - Observation must be optional and must not change the result of an operation. Avoid recording bound values and redact SQL/errors at sinks. No unconditional query logs or prepared statement cache.
@@ -33,7 +33,7 @@ Read `README.md`, `docs/design.md`, and `docs/postgresql.md` before proposing ch
 
 **P1 — Consumer trials (two separate experiments).** A small SQLite app or the Kaly blog validates CRUD ergonomics and boilerplate reduction. The kaly-tasks PDO adapter validates transactions, robustness, binding and multi-engine behavior; it may not shrink much code, which is not by itself a failure. Docs are consolidated, not extended, until these trials report. Preserve queue ports and its dynamic resolver/transaction guarantees. Compare calling code and complexity; test against SQLite, MySQL and PostgreSQL. Reconsider duplicate facade methods, encoders and scalar contracts based on actual use. No comparative benchmark gate: the wrapper is a thin layer over PDO and its measured overhead is already recorded. Measure again only if a change adds work on the execution path or a consumer reports a cost.
 
-**P2 — PostgreSQL tooling experiment (separate project).** Pin pglifecycle; validate pull/build/restore/diff and migrations with actual data. Confirm deployment safety and schema coverage. Start generation of rows and index-aware gateways only after this evidence. Keep YAML and generation out of kaly-db production runtime.
+**P2 — SQL-first schema tooling (current 0.2 experiment).** Versioned `catalog.json` plus the JSON Schema document native SQL ordering, fixtures and application metadata. Loader/validation/assembly/fingerprints stay internal until consumer evidence proves the API. Directly construct disposable SQLite and PostgreSQL databases from the assembled SQL; never require sqlite3def, psqldef or pgschema for this path. Introduce kaly-tests resources without modifying kaly-tests: lazy per-worker rebuilds, SQLite file copies for committed tests, PostgreSQL worker databases/templates and reset strategies matched to the test. Preserve nested-transaction refusal. Compare direct construction with migrated databases using native catalogs plus behavioral constraints; an empty migration-tool diff is insufficient proof. sqlite3def is the preferred SQLite migration candidate. Do not choose psqldef vs pgschema definitively yet; keep their limitations reproducible and pinned. No PHP generator, generic QueryPlanGuard, plugin system, persistent inter-run cache or complete migration CLI in this slice.
 
 **Open questions, answered by P1 evidence only:**
 
@@ -46,11 +46,14 @@ Read `README.md`, `docs/design.md`, and `docs/postgresql.md` before proposing ch
 
 Decided, not open: no general guard around `iterate()` (it would forbid valid buffered use, add state and still miss native PDO access); PHP 8.4 stays the minimum (`docs/design.md`).
 
-Do not start P2 implementation until the first package's runtime is useful and its public surface is reasonably stable. Do not turn the roadmap into an automatic feature backlog.
+Do not turn the roadmap into an automatic feature backlog. Widening P2 beyond the first concrete schema/testing experience requires a report and explicit maintainer direction.
 
 ## Testing
 
 - `composer test:unit` (pure contracts and PDO doubles)
+- `composer test:schema-blog` (schema catalog construction; PostgreSQL cases skip explicitly without a DSN)
+- `composer test:schema-postgres` (template plus per-worker PostgreSQL clones; requires disposable PostgreSQL env)
+- `composer bench:provisioning` (optional rebuild/copy/clone/reset measurements)
 - `php -d zend.assertions=-1 vendor/bin/kaly-tests --tests=tests/unit`
 - `KALY_DB_REQUIRE_DRIVER=1 composer test` (SQLite by default)
 - `docker compose -f compose.test.yml run --rm --build php` runs every engine on PHP 8.4 with PostgreSQL 18 (`PHP_VERSION=8.5|8.6`, `POSTGRES_VERSION=19` to override).

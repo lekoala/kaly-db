@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kaly\Db\Schema;
+
+use LogicException;
+use PDO;
+use RuntimeException;
+use Throwable;
+
+use function in_array;
+use function is_string;
+
+/**
+ * @internal Builds a disposable database directly from the assembled native SQL.
+ */
+final readonly class SchemaBuilder
+{
+    /**
+     * Executes schema and reference fixtures in one transaction. The caller owns
+     * the PDO connection and all driver/session configuration.
+     */
+    public static function build(PDO $pdo, AssembledSchema $schema): void
+    {
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if (!is_string($driver)) {
+            throw new LogicException('PDO did not report a driver name');
+        }
+        if ($driver !== $schema->driver) {
+            throw new LogicException("Catalog driver {$schema->driver} does not match PDO driver $driver");
+        }
+        if (!in_array($driver, ['sqlite', 'pgsql'], true)) {
+            throw new LogicException('Direct schema construction currently supports sqlite and pgsql');
+        }
+        if ($pdo->inTransaction()) {
+            throw new LogicException('Schema construction requires a connection outside a transaction');
+        }
+
+        if (!$pdo->beginTransaction()) {
+            throw new RuntimeException('Could not begin schema construction transaction');
+        }
+        try {
+            $pdo->exec($schema->schemaSql);
+            if ($schema->fixturesSql !== '') {
+                $pdo->exec($schema->fixturesSql);
+            }
+            if (!$pdo->commit()) {
+                throw new RuntimeException('Could not commit schema construction');
+            }
+        } catch (Throwable $error) {
+            try {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+
+                // @mago-expect lint:no-empty-catch-clause
+            } catch (Throwable) {
+                // Preserve the construction failure; the caller must discard the database.
+            }
+            throw $error;
+        }
+    }
+}
