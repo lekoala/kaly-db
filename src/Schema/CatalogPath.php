@@ -18,6 +18,7 @@ use function str_contains;
 use function str_replace;
 use function str_starts_with;
 use function strlen;
+use function strtolower;
 use function substr;
 
 /**
@@ -114,7 +115,18 @@ final readonly class CatalogPath
 
     private static function isWithin(string $root, string $file): bool
     {
+        $root = self::normalizeFilesystemPath($root);
+        $file = self::normalizeFilesystemPath($file);
         $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
         return str_starts_with($file, $prefix);
+    }
+
+    private static function normalizeFilesystemPath(string $path): string
+    {
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            return $path;
+        }
+
+        return strtolower(str_replace('/', '\\', $path));
     }
 }
