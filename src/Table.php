@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Db;
 
 use Kaly\Db\Internal\Identifier;
+use LogicException;
 use UnexpectedValueException;
 
 /**
@@ -80,13 +81,28 @@ final readonly class Table
     /**
      * Deletes every matching row. `$where` must be non-empty: an empty array would delete
      * the whole table, so it is rejected (statically by Mago, and at runtime).
-     * To delete all rows on purpose, use native SQL: `$db->execute('DELETE FROM ...')`.
+     * To delete all rows on purpose, use truncate().
      * @param non-empty-array<string,mixed> $where
      */
     public function delete(array $where): int
     {
         $query = $this->db->crudSql()->delete($this->name, $where);
         return $this->db->execute($query->sql, $query->params);
+    }
+
+    /**
+     * Deletes every row with the driver's native whole-table operation. No CASCADE,
+     * sequence reset or foreign-key workaround is implied, and MySQL refuses an active
+     * transaction because TRUNCATE would commit it implicitly.
+     */
+    public function truncate(): void
+    {
+        $crud = $this->db->crudSql();
+        if ($crud->driver() === 'mysql' && $this->db->pdo()->inTransaction()) {
+            throw new LogicException('MySQL truncate commits implicitly and cannot run inside a transaction');
+        }
+        $query = $crud->truncate($this->name);
+        $this->db->execute($query->sql, $query->params);
     }
 
     /**

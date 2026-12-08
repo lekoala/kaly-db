@@ -65,8 +65,11 @@ final class RecordingPdo extends PDO
     public bool $failExec = false;
     /** @var list<string> */
     public array $scripts = [];
+    /** @var list<string> */
+    public array $queries = [];
     public int $driverLookups = 0;
     public int $errmode = PDO::ERRMODE_EXCEPTION;
+    public string $driver = 'sqlite';
 
     public function __construct()
     {
@@ -79,7 +82,7 @@ final class RecordingPdo extends PDO
             return $this->errmode;
         }
         ++$this->driverLookups;
-        return 'sqlite';
+        return $this->driver;
     }
 
     public function prepare(string $query, array $options = []): PDOStatement|false
@@ -87,6 +90,7 @@ final class RecordingPdo extends PDO
         if ($this->failPrepare) {
             throw new PDOException('prepare failed');
         }
+        $this->queries[] = $query;
         return $this->statement;
     }
 
@@ -333,6 +337,23 @@ return [
         expect(static fn() => $db->transactional(static fn(Database $tx): Generator => $tx->iterate('SQL')))
             ->toThrow(LogicException::class);
         expect($pdo->active)->toBe(false);
+    }),
+    test('table truncate executes explicit whole-table SQL and guards mysql transactions', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $db->table('posts')->truncate();
+        expect($pdo->queries)->toBe(['DELETE FROM "posts"']);
+
+        $mysqlPdo = new RecordingPdo();
+        $mysqlPdo->driver = 'mysql';
+        $mysqlPdo->active = true;
+        $mysqlDb = new Database($mysqlPdo);
+        expect(static fn() => $mysqlDb->table('posts')->truncate())->toThrow(LogicException::class);
+        expect($mysqlPdo->queries)->toBe([]);
+
+        $mysqlPdo->active = false;
+        $mysqlDb->table('posts')->truncate();
+        expect($mysqlPdo->queries)->toBe(['TRUNCATE TABLE `posts`']);
     }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();

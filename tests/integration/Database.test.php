@@ -31,6 +31,24 @@ $tests = [
         expect($table->delete(['id' => 1]))->toBe(1);
         expect($table->fetchOneBy(['id' => 1]))->toBe(null);
     }),
+    test('truncate empties the table explicitly', static function (DatabaseFixture $fixture): void {
+        $table = $fixture->table;
+        expect($table->count())->toBe(2);
+        $table->truncate();
+        expect($table->count())->toBe(0);
+        expect($table->insert(['id' => 10, 'title' => 'after truncate', 'active' => true, 'views' => 0]))->toBe(1);
+        expect($table->fetchOneBy(['id' => 10])['title'] ?? null)->toBe('after truncate');
+    }),
+    test('mysql truncate is refused inside a transaction', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'mysql') {
+            skip('MySQL-specific implicit commit guard');
+        }
+        $table = $fixture->table;
+        $fixture->db->transactional(static function () use ($table): void {
+            expect($table->truncate(...))->toThrow(LogicException::class);
+        });
+        expect($table->count())->toBe(2);
+    }),
     test('native fetch, mapping and pairs', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $tableName = $fixture->tableName;
