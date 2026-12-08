@@ -4,6 +4,7 @@
 declare(strict_types=1);
 
 use Kaly\Db\Tests\SchemaBlog\PostgresServer;
+use Kaly\Db\Tests\SchemaBlog\Process;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -24,7 +25,7 @@ $serverDsn = PostgresServer::dsn();
 PostgresServer::assertDisposable($serverDsn);
 $part = static function (string $key, string $default) use ($serverDsn): string {
     $matches = [];
-    return preg_match('/(?:^|;)' . preg_quote($key, '/') . '=([^;]+)/', $serverDsn, $matches) === 1
+    return preg_match('/(?:^|[;:])' . preg_quote($key, '/') . '=([^;]+)/', $serverDsn, $matches) === 1
         ? $matches[1]
         : $default;
 };
@@ -32,39 +33,36 @@ $host = $part('host', '127.0.0.1');
 $port = $part('port', '5432');
 $user = getenv('KALY_DB_TEST_USER') ?: 'postgres';
 $password = getenv('KALY_DB_TEST_PASSWORD') ?: '';
-$database = 'kaly_test_pgschema_cmp';
+$database = 'kaly_test_pgschema_cmp_' . bin2hex(random_bytes(4));
 $ident = static fn(string $identifier): string => '"' . str_replace('"', '""', $identifier) . '"';
 
-$admin = PostgresServer::connect($serverDsn);
-$admin->exec('DROP DATABASE IF EXISTS ' . $ident($database));
-$admin->exec('CREATE DATABASE ' . $ident($database));
-$admin = null;
-
-$baseCommand = 'PGPASSWORD=' . escapeshellarg($password) . ' ' . escapeshellarg($binary)
+$baseCommand = escapeshellarg($binary)
     . ' --host ' . escapeshellarg($host)
     . ' --port ' . escapeshellarg($port)
     . ' --user ' . escapeshellarg($user)
     . ' --db ' . escapeshellarg($database)
     . ' --sslmode disable --schema public --file ' . escapeshellarg($root . '/experiments/pgschema/rich-postgres.sql');
 
-$run = static function (string $command, array &$output): int {
-    $output = [];
-    exec($command . ' 2>&1', $output, $exit);
-    return $exit;
-};
-
+$exitCode = 2;
 try {
+    $admin = PostgresServer::connect($serverDsn);
+    $admin->exec('CREATE DATABASE ' . $ident($database));
+    $admin = null;
+
     $beforeExtensionOutput = [];
     $applyOutput = [];
     $planOutput = [];
-    $beforeExtensionExit = $run($baseCommand . ' apply --auto-approve --no-color', $beforeExtensionOutput);
+    [$beforeExtensionExit, $beforeExtensionOutput] = Process::run(
+        $baseCommand . ' apply --auto-approve --no-color',
+        ['PGPASSWORD' => $password],
+    );
 
     $pdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $database));
     $pdo->exec('CREATE EXTENSION IF NOT EXISTS btree_gist');
     $pdo = null;
 
-    $applyExit = $run($baseCommand . ' apply --auto-approve --no-color', $applyOutput);
-    $planExit = $run($baseCommand . ' plan --output-human stdout --no-color', $planOutput);
+    [$applyExit, $applyOutput] = Process::run($baseCommand . ' apply --auto-approve --no-color', ['PGPASSWORD' => $password]);
+    [$planExit, $planOutput] = Process::run($baseCommand . ' plan --output-human stdout --no-color', ['PGPASSWORD' => $password]);
 
     $pdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $database));
     $exclusionCount = (int) $pdo->query("SELECT count(*) FROM pg_constraint WHERE conname = 'posts_no_overlap' AND contype = 'x'")->fetchColumn();
@@ -87,10 +85,12 @@ try {
         && str_contains($planText, 'No changes detected')
         && $exclusionCount === 1
         && $generated === 's';
-    exit($valid ? 0 : 1);
+    $exitCode = $valid ? 0 : 1;
 } finally {
     $admin = PostgresServer::connect($serverDsn);
     $statement = $admin->prepare('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()');
     $statement->execute([$database]);
     $admin->exec('DROP DATABASE IF EXISTS ' . $ident($database));
 }
+
+exit($exitCode);

@@ -103,12 +103,9 @@ $create = static function (string $database) use ($serverDsn, $ident): void {
 };
 
 $pgResults = [];
-for ($i = 0; $i < 10; $i++) {
-    $drop('kalybench_direct_' . $i);
-    $drop('kalybench_clone_' . $i);
-}
-$pgResults['postgresql create+direct DDL build'] = $measure(10, static function (int $i) use ($serverDsn, $pgSchema, $create, $drop): callable {
-    $name = 'kalybench_direct_' . $i;
+$suffix = bin2hex(random_bytes(4));
+$pgResults['postgresql create+direct DDL build'] = $measure(10, static function (int $i) use ($serverDsn, $pgSchema, $create, $drop, $suffix): callable {
+    $name = 'kalybench_direct_' . $suffix . '_' . $i;
     $create($name);
     $pdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $name));
     SchemaBuilder::build($pdo, $pgSchema);
@@ -116,23 +113,21 @@ $pgResults['postgresql create+direct DDL build'] = $measure(10, static function 
     return static fn() => $drop($name);
 });
 
-$template = 'kalybench_template';
-$drop($template);
+$template = 'kalybench_template_' . $suffix;
 $create($template);
 $templatePdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $template));
 SchemaBuilder::build($templatePdo, $pgSchema);
 $templatePdo = null;
 
-$pgResults['postgresql CREATE DATABASE TEMPLATE'] = $measure(10, static function (int $i) use ($serverDsn, $template, $ident, $drop): callable {
-    $name = 'kalybench_clone_' . $i;
+$pgResults['postgresql CREATE DATABASE TEMPLATE'] = $measure(10, static function (int $i) use ($serverDsn, $template, $ident, $drop, $suffix): callable {
+    $name = 'kalybench_clone_' . $suffix . '_' . $i;
     $admin = PostgresServer::connect($serverDsn);
     $admin->exec('CREATE DATABASE ' . $ident($name) . ' TEMPLATE ' . $ident($template));
     $admin = null;
     return static fn() => $drop($name);
 });
 
-$resetDb = 'kalybench_reset';
-$drop($resetDb);
+$resetDb = 'kalybench_reset_' . $suffix;
 $create($resetDb);
 $resetPdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $resetDb));
 SchemaBuilder::build($resetPdo, $pgSchema);
@@ -141,10 +136,10 @@ $pgResults['postgresql committed reset fixtures'] = $measure(25, static function
     PostgresSchemaReset::restore($resetPdo);
 });
 $resetPdo = null;
-$drop($resetDb);
-$drop($template);
 
 echo "PostgreSQL medians ({$pgSchema->preparedFingerprint})\n";
 foreach ($pgResults as $label => $milliseconds) {
     printf(" - %-36s %.3f ms\n", $label, $milliseconds);
 }
+$drop($resetDb);
+$drop($template);

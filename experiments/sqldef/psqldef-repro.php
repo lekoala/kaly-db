@@ -4,6 +4,7 @@
 declare(strict_types=1);
 
 use Kaly\Db\Tests\SchemaBlog\PostgresServer;
+use Kaly\Db\Tests\SchemaBlog\Process;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -22,12 +23,12 @@ if (!is_file($binary)) {
 
 $serverDsn = PostgresServer::dsn();
 PostgresServer::assertDisposable($serverDsn);
-$database = 'kaly_test_psqldef_repro';
+$database = 'kaly_test_psqldef_repro_' . bin2hex(random_bytes(4));
 $schemaFile = $root . '/experiments/sqldef/psqldef-repro.sql';
 
 $part = static function (string $key, string $default) use ($serverDsn): string {
     $matches = [];
-    return preg_match('/(?:^|;)' . preg_quote($key, '/') . '=([^;]+)/', $serverDsn, $matches) === 1
+    return preg_match('/(?:^|[;:])' . preg_quote($key, '/') . '=([^;]+)/', $serverDsn, $matches) === 1
         ? $matches[1]
         : $default;
 };
@@ -41,8 +42,7 @@ $run = static function (string $mode, ?bool $legacyIgnoreQuotes = null) use ($bi
     $command = escapeshellarg($binary) . ' ' . escapeshellarg($database)
         . ' -h ' . escapeshellarg($host)
         . ' -p ' . escapeshellarg($port)
-        . ' -U ' . escapeshellarg($user)
-        . ' -W ' . escapeshellarg($password);
+        . ' -U ' . escapeshellarg($user);
     if ($legacyIgnoreQuotes !== null) {
         $command .= ' --config-inline ' . escapeshellarg('legacy_ignore_quotes: ' . ($legacyIgnoreQuotes ? 'true' : 'false'));
     }
@@ -52,7 +52,7 @@ $run = static function (string $mode, ?bool $legacyIgnoreQuotes = null) use ($bi
         $command .= ' --file ' . escapeshellarg($schemaFile) . ' ' . $mode . ' --enable-drop';
     }
 
-    exec($command . ' 2>&1', $output, $exitCode);
+    [$exitCode, $output] = Process::run($command, ['PGPASSWORD' => $password]);
     return [$exitCode, implode("\n", $output)];
 };
 
@@ -80,6 +80,7 @@ $churns = static function (array $outputs): bool {
     return ($dropThenAdd || $addThenDrop) && str_contains($apply2 . $apply3, 'reservations_no_overlap');
 };
 
+$exitCode = 2;
 try {
     $reset();
     [$defaultExits, $defaultOutputs] = $sequence(null);
@@ -111,7 +112,7 @@ try {
     }
 
     // Exit 0 means the harness produced evidence for at least one current upstream limitation.
-    exit($generatedLoss || $defaultChurn || $strictChurn ? 0 : 1);
+    $exitCode = $generatedLoss || $defaultChurn || $strictChurn ? 0 : 1;
 } finally {
     $admin = PostgresServer::connect($serverDsn);
     $statement = $admin->prepare('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ? AND pid <> pg_backend_pid()');
@@ -119,3 +120,4 @@ try {
     $admin->exec('DROP DATABASE IF EXISTS ' . $ident($database));
     $admin = null;
 }
+exit($exitCode);
