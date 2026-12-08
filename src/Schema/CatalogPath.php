@@ -7,6 +7,7 @@ namespace Kaly\Db\Schema;
 use InvalidArgumentException;
 use RuntimeException;
 
+use function basename;
 use function dirname;
 use function explode;
 use function is_file;
@@ -62,7 +63,7 @@ final readonly class CatalogPath
     {
         self::assertRelative($path, $field);
         $root = realpath($basePath);
-        $file = realpath($basePath . DIRECTORY_SEPARATOR . $path);
+        $file = self::canonicalFile($basePath . DIRECTORY_SEPARATOR . $path);
 
         if ($root === false || $file === false || !is_file($file) || !is_readable($file)) {
             throw new RuntimeException("$field does not reference a readable file: $path");
@@ -81,7 +82,7 @@ final readonly class CatalogPath
     public static function resolveMatchedFile(string $basePath, string $path, string $field): string
     {
         $root = realpath($basePath);
-        $file = realpath($path);
+        $file = self::canonicalFile($path);
 
         if ($root === false || $file === false || !is_file($file) || !is_readable($file)) {
             throw new RuntimeException("$field does not reference a readable file: $path");
@@ -111,6 +112,25 @@ final readonly class CatalogPath
         }
 
         return $root;
+    }
+
+    /** @return string|false */
+    private static function canonicalFile(string $path): string|false
+    {
+        $file = realpath($path);
+        if ($file === false) {
+            return false;
+        }
+
+        // Windows realpath() can preserve 8.3 short-name or slash-style input
+        // after following a symlink. Canonicalizing the parent makes the result
+        // comparable with the canonical catalog root on every platform.
+        $directory = realpath(dirname($file));
+        if ($directory === false) {
+            return $file;
+        }
+
+        return $directory . DIRECTORY_SEPARATOR . basename($file);
     }
 
     private static function isWithin(string $root, string $file): bool
