@@ -6,7 +6,7 @@ PDO already executes native SQL well. kaly-db removes the repetitive prepare/bin
 
 ## Architecture
 
-- `Database`: wraps an existing PDO, resolves a factory once, or connects on first use from a DSN (`Database::connect()`). One execution path for binding, fetching, mapping, top-level transactions and optional observation.
+- `Database`: wraps an existing PDO, resolves a factory on first use, or connects on first use from a DSN (`Database::connect()`). A returned handle is pinned even when validation rejects it; a factory that throws may be retried. One execution path for binding, fetching, mapping, top-level transactions and optional observation.
 - `Table`: the only CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`.
 - `Parameter`, `ParameterEncoder`, `DateTimeEncoder`: explicit input conversion, including JSON bound as text. Driver output is left untouched.
 - `Sql`, `SqlFragment`: developer-written SQL expressions with bound positional values, accepted in insert/update values.
@@ -27,14 +27,14 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Criteria | Equality, `AND`, `IS NULL` only; no fragments in `WHERE` helpers |
 | Writes | Empty values or criteria fail; bulk changes go through native SQL |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints |
-| Lifetime | Factory resolved once and cached; no pooling or reconnection; sequential use |
+| Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in |
-| Observation | Statement execution only; one event per `executeScript()` script; best effort; no parameter values |
+| Observation | Statement execution only after connection resolution; one event per `executeScript()` script; best effort; no parameter values |
 | Dependencies | PHP 8.4+ and PDO only |
 
 `PDO::ATTR_ERRMODE` must be `PDO::ERRMODE_EXCEPTION`. Driver configuration (emulated prepares, encoding, session timezone, foreign keys, timeouts) belongs to the application. Return types, affected-row counts, isolation and error codes are not unified across engines: for example, MySQL may report changed rather than matched rows, so do not infer existence from a no-op update count. Identifier quoting is not an authorization check.
 
-The native PDO handle is an intentional escape hatch; using it directly bypasses observation and binding rules. A callback that ends its own transaction may already have committed before misuse can be detected: this is a caller contract, not a sandbox. Discard a handle if a rollback failed or its health is uncertain.
+The native PDO handle is an intentional escape hatch; using it directly bypasses observation and binding rules. A callback that ends its own transaction may already have committed before misuse can be detected: this is a caller contract, not a sandbox. If rollback fails while preserving the original exception, the `Database` instance becomes unusable instead of exposing a transactionally suspect handle. Direct use of the native handle can still bypass that guard.
 
 ## PHP version
 

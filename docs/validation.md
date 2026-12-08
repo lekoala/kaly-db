@@ -14,8 +14,8 @@ Kaly Tests `dev-main` (commit `eea07da`) was validated on 2026-12-07 with `docke
 | `composer validate --strict` | Valid |
 | Mago 1.65.1 `fmt --check`, `lint --minimum-report-level warning`, `analyze` (src, tests, examples, benchmarks) | No issues |
 | `tests/types.php` inference fixture | Passes; sensitivity checked by breaking a declared type and removing the negative-case expectation (both reported) |
-| GitHub Actions workflow | Not yet executed |
+| GitHub Actions workflow | Passing on `master` (observed 2026-12-08) |
 
-Unit tests exercise pure SQL construction, parameter encoding and PDO test doubles; integration tests are the driver evidence. A single benchmark sample in a container on a desktop host is indicative only. The GitHub Actions workflow runs SQLite on PHP 8.4, 8.5 and 8.6 (Linux and Windows), and the server engines as PHP 8.4 with PostgreSQL 18 plus PHP 8.6 with PostgreSQL 19, each with MySQL 8.4.
+Unit tests exercise pure SQL construction, parameter encoding and PDO test doubles; integration tests are the driver evidence. A single benchmark sample in a container on a desktop host is indicative only. The GitHub Actions workflow runs SQLite on PHP 8.4, 8.5 and 8.6 (Linux and Windows), and the server engines as PHP 8.4 with PostgreSQL 18 plus PHP 8.6 with PostgreSQL 19, each with MySQL 8.4. Server integrations run with assertions both enabled and disabled; the SQLite job also smoke-runs `examples/blog.php`.
 
 This page records which checks were run, where and with what outcome. It deliberately does not count tests: the runner output is the source for counts, and the executable inventory changes with every contract. Re-run the matrix after any change to binding, nulls, transactions, mutations or connection handling, and update the date.

@@ -8,6 +8,9 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 - Executable blog-schema examples and kaly-tests resources for lazy worker rebuilds, SQLite file-copy isolation and PostgreSQL worker databases/template clones.
 - Reproducible provisioning and sqldef comparison evidence under `experiments/`; migration engines remain optional and separate from direct construction.
 - `Database::executeScript()` runs trusted multi-statement SQL through native `PDO::exec()` without bound parameters. `execute()` keeps its existing behavior and is documented as a one-statement API.
+- Runtime hardening after audit: table names validate before connection, malformed insert batches and encoder lists fail with `InvalidArgumentException`, custom encoders can override backed-enum fallback encoding, closed LOB streams are rejected when bound, cursor-close failures no longer mask operation failures, failed rollbacks poison the `Database` instance, and query timings exclude lazy connection resolution.
+- `Database::connect()` now rejects an explicit PDO error mode other than `ERRMODE_EXCEPTION` immediately.
+- CI runs PostgreSQL/MySQL integrations with assertions enabled and disabled, and smoke-runs `examples/blog.php` in SQLite jobs.
 - No runtime dependency changes.
 
 ## 0.1.0
@@ -19,4 +22,4 @@ First release.
 - `Table`: simple CRUD with equality/`AND`/`IS NULL` criteria. `update()` and `delete()` reject empty criteria, at runtime and statically (`non-empty-array`).
 - `Parameter` (`json`, `lob`, typed scalars), `ParameterEncoder` and opt-in `DateTimeEncoder`.
 - `Sql::expr()` for trusted expressions in insert/update values.
-- Tested on SQLite, PostgreSQL 18 and 19, and MySQL 8.4, with PHP 8.4, 8.5 and 8.6.
+- Tested on SQLite with PHP 8.4, 8.5 and 8.6; PostgreSQL 18 with PHP 8.4; PostgreSQL 19 with PHP 8.6; and MySQL 8.4 in both server combinations.

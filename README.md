@@ -113,11 +113,11 @@ use Kaly\Db\Sql;
 $posts->update(['views' => Sql::expr('views + ?', [1])], ['id' => 1]);
 ```
 
-**Identifiers.** Table and column names are limited to letters, digits and underscores (`schema.table` allowed), then quoted for the driver. Invalid names are rejected, never "cleaned". Quoting is not authorization: if a user picks a column or sort order, check it against your own allowlist first. `Sql::expr()` is for developer-written SQL only.
+**Identifiers.** Table and column names must start with a letter or underscore and then use only letters, digits and underscores (`schema.table` allowed). They are quoted for the driver. Invalid names are rejected, never "cleaned". Quoting is not authorization: if a user picks a column or sort order, check it against your own allowlist first. `Sql::expr()` is for developer-written SQL only.
 
 ## Parameters
 
-Integers, booleans, `null` and strings are bound with the matching PDO type. Backed enums bind their value. Finite floats are bound as text and remain approximate: use strings for exact decimals such as money. Arrays and unknown objects are rejected rather than guessed.
+Integers, booleans, `null` and strings are bound with the matching PDO type. Backed enums bind their backing value unless a custom encoder handles them first. Finite floats are bound as text and remain approximate: use strings for exact decimals such as money. Arrays and unknown objects are rejected rather than guessed.
 
 ```php
 use Kaly\Db\Parameter;
@@ -138,7 +138,7 @@ use Kaly\Db\DateTimeEncoder;
 $db = Database::connect('sqlite:app.sqlite', encoders: [new DateTimeEncoder()]);
 ```
 
-The default format is UTC with microseconds and offset (`2026-01-02 03:04:05.000000+00:00`). Pass another format or timezone to match your column type. For other value objects, implement `ParameterEncoder`. Encoders are tried in order; the first one that returns a `Parameter` wins.
+The default format is UTC with microseconds and offset (`2026-01-02 03:04:05.000000+00:00`). Pass another format or timezone to match your column type. For other value objects, implement `ParameterEncoder`. Encoders are tried in order; the first one that returns a `Parameter` wins. This includes backed enums: a matching encoder overrides the built-in backing-value fallback.
 
 The library never calls `now()`: pass the time from your application clock.
 
@@ -157,14 +157,14 @@ $db = Database::connect(
 );
 ```
 
-`connect()` opens the connection on first use, so building the object, or calling `table()`, costs nothing. You can also pass an existing `PDO`, or a `Closure(): PDO` factory, which is called once and cached:
+`connect()` opens the connection on first use, so building the object, or calling `table()`, costs nothing. You can also pass an existing `PDO`, or a `Closure(): PDO` factory. A returned handle is cached; if the factory itself throws, a later use may retry the factory:
 
 ```php
 $db = new Database($pdo);
 $db = new Database(static fn(): PDO => createConfiguredPdo());
 ```
 
-PDO must use `ERRMODE_EXCEPTION` (the default with `connect()`). Other driver settings such as native prepares, SQLite foreign keys or session timezone stay yours to configure. There is no automatic reconnection.
+PDO must use `ERRMODE_EXCEPTION` (the default with `connect()`). `connect()` rejects an explicit option for another error mode immediately instead of waiting for first use. Other driver settings such as native prepares, SQLite foreign keys or session timezone stay yours to configure. There is no automatic reconnection. After handle resolution, cloning a `Database` shares the same pinned PDO handle; cloning before resolution lets each instance resolve its own connection. Use a separate factory/connection for independent work.
 
 ## Transactions
 
@@ -175,7 +175,7 @@ $db->transactional(function (Database $tx) use ($id): void {
 });
 ```
 
-Commits when the callback returns, rolls back and rethrows when it throws. If the rollback itself fails, the original exception is preserved.
+Commits when the callback returns, rolls back and rethrows when it throws. If the rollback itself fails, the original exception is preserved and the `Database` instance is poisoned: later operations throw `LogicException` instead of reusing a transactionally suspect handle.
 
 Kept intentionally simple: one top-level transaction at a time. Starting one inside another throws; there are no hidden savepoints or retries. Do not commit or roll back yourself inside the callback, and do not return a generator from it (rejected and rolled back, since it would run after commit). Some engines commit implicitly on DDL.
 
@@ -191,7 +191,7 @@ $db = Database::connect($dsn, observer: static function (QueryEvent $event): voi
 });
 ```
 
-One event per executed prepared statement. `executeScript()` emits one event for the whole script because kaly-db does not split SQL. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
+One event per executed prepared statement. `executeScript()` emits one event for the whole script because kaly-db does not split SQL. Durations measure statement/script preparation, binding and execution after the lazy connection has been resolved; connection failures themselves emit no event. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
 
 ## Experimental schema catalogs
 

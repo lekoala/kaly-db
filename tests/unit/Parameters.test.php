@@ -15,6 +15,11 @@ enum Status: string
     case Draft = 'draft';
 }
 
+enum Priority: int
+{
+    case High = 1;
+}
+
 return [
     test('scalar binding is explicit', static function (): void {
         $binder = new ParameterBinder();
@@ -28,6 +33,8 @@ return [
             expect($binder->encode($value)->value)->toBe($value);
         }
         expect($binder->encode(Status::Draft)->value)->toBe('draft');
+        expect($binder->encode(Priority::High)->type)->toBe(PDO::PARAM_INT);
+        expect($binder->encode(Priority::High)->value)->toBe(1);
         expect($binder->encode(1.25)->value)->toBe('1.25');
         expect($binder->encode(Parameter::lob("a\0b"))->type)->toBe(PDO::PARAM_LOB);
     }),
@@ -68,5 +75,33 @@ return [
             }
         };
         expect(new ParameterBinder([$encoder])->encode(new stdClass())->value)->toBe('custom');
+    }),
+    test('encoders precede the backed enum fallback', static function (): void {
+        $encoder = new class implements ParameterEncoder {
+            public function encode(object $value): ?Parameter
+            {
+                return $value instanceof Status ? Parameter::text('custom-status') : null;
+            }
+        };
+        expect(new ParameterBinder([$encoder])->encode(Status::Draft)->value)->toBe('custom-status');
+        expect(new ParameterBinder()->encode(Status::Draft)->value)->toBe('draft');
+    }),
+    test('encoder lists and closed LOB streams are rejected', static function (): void {
+        $encoder = new class implements ParameterEncoder {
+            public function encode(object $value): ?Parameter
+            {
+                return null;
+            }
+        };
+        // @mago-expect analysis:invalid-argument
+        expect(static fn() => new ParameterBinder(['encoder' => $encoder]))->toThrow(InvalidArgumentException::class);
+        // @mago-expect analysis:possibly-invalid-argument
+        expect(static fn() => new ParameterBinder([new stdClass()]))->toThrow(InvalidArgumentException::class);
+
+        $stream = fopen('php://temp', 'rb+');
+        expect(is_resource($stream))->toBe(true);
+        $parameter = Parameter::lob($stream);
+        fclose($stream);
+        expect(static fn() => new ParameterBinder()->encode($parameter))->toThrow(InvalidArgumentException::class);
     }),
 ];

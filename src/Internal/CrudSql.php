@@ -75,6 +75,13 @@ final readonly class CrudSql
         if (!array_is_list($rows)) {
             throw new InvalidArgumentException('Insert rows must be a list');
         }
+        foreach ($rows as $row) {
+            // Runtime guard: PHP does not enforce the nested docblock type.
+            // @mago-expect analysis:redundant-type-comparison,impossible-condition
+            if (!is_array($row)) {
+                throw new InvalidArgumentException('Insert rows must be arrays');
+            }
+        }
         if ($rows === [] || $rows[0] === []) {
             throw new InvalidArgumentException('Insert requires non-empty rows');
         }

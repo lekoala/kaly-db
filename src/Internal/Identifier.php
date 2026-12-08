@@ -21,20 +21,34 @@ final readonly class Identifier
         };
     }
 
-    public function column(string $name): string
-    {
-        if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) !== 1) {
-            throw new InvalidArgumentException('Invalid SQL identifier: ' . $name);
-        }
-        return $this->quote . $name . $this->quote;
-    }
-
-    public function table(string $name): string
+    /** Validate the portable table grammar before a driver-specific quoter exists. */
+    public static function validateTableName(string $name): void
     {
         $parts = explode('.', $name);
         if (count($parts) > 2) {
             throw new InvalidArgumentException('Expected table or qualifier.table');
         }
-        return implode('.', array_map($this->column(...), $parts));
+        foreach ($parts as $part) {
+            self::validatePart($part);
+        }
+    }
+
+    public function column(string $name): string
+    {
+        self::validatePart($name);
+        return $this->quote . $name . $this->quote;
+    }
+
+    public function table(string $name): string
+    {
+        self::validateTableName($name);
+        return implode('.', array_map(fn(string $part): string => $this->quote . $part . $this->quote, explode('.', $name)));
+    }
+
+    private static function validatePart(string $name): void
+    {
+        if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $name) !== 1) {
+            throw new InvalidArgumentException('Invalid SQL identifier: ' . $name);
+        }
     }
 }

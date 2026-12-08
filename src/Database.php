@@ -6,6 +6,7 @@ namespace Kaly\Db;
 
 use Closure;
 use Generator;
+use InvalidArgumentException;
 use Kaly\Db\Internal\CrudSql;
 use Kaly\Db\Internal\Identifier;
 use Kaly\Db\Internal\ParameterBinder;
@@ -22,10 +23,11 @@ final class Database
 {
     private ?PDO $handle = null;
     private ?CrudSql $crud = null;
+    private bool $poisoned = false;
     private readonly ParameterBinder $binder;
 
     /**
-     * @param PDO|Closure():PDO $pdo A handle or a factory resolved once, on first use.
+     * @param PDO|Closure():PDO $pdo A handle or factory. A returned handle is cached; a factory failure may be retried.
      * @param list<ParameterEncoder> $encoders
      * @param (Closure(QueryEvent):void)|null $observer
      */
@@ -39,7 +41,7 @@ final class Database
 
     /**
      * Lazy connection from a DSN: `PDO::connect()` runs on first use, with `ERRMODE_EXCEPTION`.
-     * Options are passed to PDO as given; nothing else is configured for you.
+     * Options are passed to PDO as given, except an incompatible error mode is rejected. Nothing else is configured for you.
      * @param array<int,mixed> $options
      * @param list<ParameterEncoder> $encoders
      * @param (Closure(QueryEvent):void)|null $observer
@@ -53,17 +55,27 @@ final class Database
         array $encoders = [],
         ?Closure $observer = null,
     ): self {
+        if (array_key_exists(PDO::ATTR_ERRMODE, $options) && $options[PDO::ATTR_ERRMODE] !== PDO::ERRMODE_EXCEPTION) {
+            throw new InvalidArgumentException('Database::connect requires PDO::ERRMODE_EXCEPTION');
+        }
         $options += [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
         return new self(static fn(): PDO => PDO::connect($dsn, $username, $password, $options), $encoders, $observer);
     }
 
     public function pdo(): PDO
     {
-        $pdo = $this->handle ?? ($this->pdo instanceof PDO ? $this->pdo : ($this->pdo)());
-        if ($pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION) {
+        if ($this->poisoned) {
+            throw new LogicException('Database handle is unusable after a failed rollback');
+        }
+        if ($this->handle === null) {
+            // Pin a returned handle before validating it: an invalid handle must not
+            // make later operations silently resolve a different connection.
+            $this->handle = $this->pdo instanceof PDO ? $this->pdo : ($this->pdo)();
+        }
+        if ($this->handle->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION) {
             throw new LogicException('Database requires PDO::ERRMODE_EXCEPTION');
         }
-        return $this->handle = $pdo;
+        return $this->handle;
     }
 
     /**
@@ -72,10 +84,11 @@ final class Database
      */
     public function perform(string $sql, array $params = []): PDOStatement
     {
+        $pdo = $this->pdo();
         $started = $this->observer === null ? 0.0 : (float) hrtime(true);
         $error = null;
         try {
-            $statement = $this->pdo()->prepare($sql);
+            $statement = $pdo->prepare($sql);
             if ($statement === false) {
                 throw new RuntimeException('Could not prepare statement');
             }
@@ -100,10 +113,14 @@ final class Database
     public function execute(string $sql, array $params = []): int
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             return $statement->rowCount();
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
     }
 
@@ -116,10 +133,10 @@ final class Database
      */
     public function executeScript(string $sql): void
     {
+        $pdo = $this->pdo();
         $started = $this->observer === null ? 0.0 : (float) hrtime(true);
         $error = null;
         try {
-            $pdo = $this->pdo();
             if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
                 $this->executeMysqlScript($pdo, $sql);
             } elseif ($pdo->exec($sql) === false) {
@@ -150,17 +167,33 @@ final class Database
             if ($statement === false) {
                 throw new RuntimeException('Could not execute SQL script');
             }
+            $failure = null;
             try {
                 $statement->closeCursor();
                 while ($statement->nextRowset()) {
                     $statement->closeCursor();
                 }
+            } catch (Throwable $error) {
+                $failure = $error;
+                throw $error;
             } finally {
-                $statement->closeCursor();
+                self::closeCursor($statement, $failure);
             }
         } finally {
             if ($restorePrepares) {
                 $pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+            }
+        }
+    }
+
+    /** Close failures must not replace an exception already in flight. */
+    private static function closeCursor(PDOStatement $statement, ?Throwable $operationFailure): void
+    {
+        try {
+            $statement->closeCursor();
+        } catch (Throwable $closeFailure) {
+            if ($operationFailure === null) {
+                throw $closeFailure;
             }
         }
     }
@@ -189,11 +222,15 @@ final class Database
     public function fetchOne(string $sql, array $params = [], ?callable $map = null): mixed
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             /** @var array<string,mixed>|false $row */
             $row = $statement->fetch(PDO::FETCH_ASSOC);
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
         if ($row === false) {
             return null;
@@ -210,11 +247,15 @@ final class Database
     public function fetchAll(string $sql, array $params = [], ?callable $map = null): array
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             /** @var list<array<string,mixed>> $rows */
             $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
         return $map === null ? $rows : array_map($map, $rows);
     }
@@ -226,6 +267,7 @@ final class Database
     public function fetchValue(string $sql, array $params = []): mixed
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             /** @var list<mixed>|false $row */
             $row = $statement->fetch(PDO::FETCH_NUM);
@@ -233,8 +275,11 @@ final class Database
                 throw new UnderflowException('Expected a scalar result, got no row');
             }
             return $row[0];
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
     }
 
@@ -245,12 +290,16 @@ final class Database
     public function fetchColumn(string $sql, array $params = []): array
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             /** @var list<mixed> $values */
             $values = $statement->fetchAll(PDO::FETCH_COLUMN, 0);
             return $values;
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
     }
 
@@ -262,6 +311,7 @@ final class Database
     public function fetchPairs(string $sql, array $params = []): array
     {
         $statement = $this->perform($sql, $params);
+        $failure = null;
         try {
             if ($statement->columnCount() !== 2) {
                 throw new UnexpectedValueException('fetchPairs expects exactly two columns');
@@ -280,8 +330,11 @@ final class Database
                 $pairs[$key] = $value;
             }
             return $pairs;
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
     }
 
@@ -304,6 +357,7 @@ final class Database
      */
     private static function rows(PDOStatement $statement, ?callable $map): Generator
     {
+        $failure = null;
         try {
             while (true) {
                 /** @var array<string,mixed>|false $row */
@@ -313,8 +367,11 @@ final class Database
                 }
                 yield $map === null ? $row : $map($row);
             }
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
         } finally {
-            $statement->closeCursor();
+            self::closeCursor($statement, $failure);
         }
     }
 
@@ -336,6 +393,7 @@ final class Database
         try {
             $result = $operation($this);
             if ($result instanceof Generator) {
+                unset($result);
                 throw new LogicException('Consume generators inside the transaction callback');
             }
             if (!$pdo->inTransaction()) {
@@ -346,14 +404,17 @@ final class Database
             }
             return $result;
         } catch (Throwable $error) {
+            $rollbackFailed = false;
             try {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
+                if ($pdo->inTransaction() && !$pdo->rollBack()) {
+                    $rollbackFailed = true;
                 }
-
-                // @mago-expect lint:no-empty-catch-clause
             } catch (Throwable) {
-                // Preserve the original failure. Caller must discard suspect handles.
+                $rollbackFailed = true;
+            }
+            if ($rollbackFailed) {
+                // Preserve the original failure and prevent reuse of a transactionally suspect handle.
+                $this->poisoned = true;
             }
             throw $error;
         }
