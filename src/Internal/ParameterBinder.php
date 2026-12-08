@@ -9,18 +9,34 @@ use DateTimeInterface;
 use InvalidArgumentException;
 use Kaly\Db\Parameter;
 use Kaly\Db\ParameterEncoder;
+use PDO;
 use PDOStatement;
 use RuntimeException;
 
 /** @internal */
 final readonly class ParameterBinder
 {
+    /** @var list<ParameterEncoder> */
+    private array $encoders;
+
     /**
      * @param list<ParameterEncoder> $encoders
      */
-    public function __construct(
-        private array $encoders = [],
-    ) {}
+    public function __construct(array $encoders = [])
+    {
+        // Runtime guards: PHP does not enforce the docblock type.
+        // @mago-expect analysis:redundant-condition-given-docblock-type,docblock-type-contradiction
+        if (!array_is_list($encoders)) {
+            throw new InvalidArgumentException('Parameter encoders must be a list');
+        }
+        foreach ($encoders as $encoder) {
+            // @mago-expect analysis:impossible-condition
+            if (!$encoder instanceof ParameterEncoder) {
+                throw new InvalidArgumentException('Parameter encoders must implement ParameterEncoder');
+            }
+        }
+        $this->encoders = $encoders;
+    }
 
     /**
      * @param array<array-key, mixed> $params
@@ -42,18 +58,20 @@ final readonly class ParameterBinder
     public function encode(mixed $value): Parameter
     {
         if ($value instanceof Parameter) {
+            self::assertValidLob($value);
             return $value;
-        }
-        if ($value instanceof BackedEnum) {
-            return $this->encode($value->value);
         }
         if (is_object($value)) {
             foreach ($this->encoders as $encoder) {
                 $parameter = $encoder->encode($value);
                 if ($parameter !== null) {
+                    self::assertValidLob($parameter);
                     return $parameter;
                 }
             }
+        }
+        if ($value instanceof BackedEnum) {
+            return $this->encode($value->value);
         }
         return match (true) {
             $value === null => Parameter::null(),
@@ -72,5 +90,15 @@ final readonly class ParameterBinder
                 },
             ),
         };
+    }
+
+    private static function assertValidLob(Parameter $parameter): void
+    {
+        if ($parameter->type !== PDO::PARAM_LOB || is_string($parameter->value)) {
+            return;
+        }
+        if (!is_resource($parameter->value) || get_resource_type($parameter->value) !== 'stream') {
+            throw new InvalidArgumentException('A LOB stream must still be open when bound');
+        }
     }
 }

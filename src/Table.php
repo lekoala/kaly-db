@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Db;
 
+use Kaly\Db\Internal\Identifier;
 use UnexpectedValueException;
 
 /**
@@ -15,7 +16,9 @@ final readonly class Table
     public function __construct(
         private Database $db,
         private string $name,
-    ) {}
+    ) {
+        Identifier::validateTableName($name);
+    }
 
     /**
      * @param array<string,mixed> $where

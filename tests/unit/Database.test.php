@@ -15,6 +15,7 @@ final class RecordingStatement extends PDOStatement
     /** @var list<array<string,mixed>> */
     public array $rows = [];
     public bool $closed = false;
+    public bool $failClose = false;
 
     public function __construct() {}
 
@@ -41,6 +42,9 @@ final class RecordingStatement extends PDOStatement
     public function closeCursor(): bool
     {
         $this->closed = true;
+        if ($this->failClose) {
+            throw new RuntimeException('close failed');
+        }
         return true;
     }
 
@@ -55,11 +59,14 @@ final class RecordingPdo extends PDO
     public RecordingStatement $statement;
     public bool $active = false;
     public bool $failRollback = false;
+    public bool $failBegin = false;
+    public bool $failCommit = false;
     public bool $failPrepare = false;
     public bool $failExec = false;
     /** @var list<string> */
     public array $scripts = [];
     public int $driverLookups = 0;
+    public int $errmode = PDO::ERRMODE_EXCEPTION;
 
     public function __construct()
     {
@@ -69,7 +76,7 @@ final class RecordingPdo extends PDO
     public function getAttribute(int $attribute): mixed
     {
         if ($attribute === PDO::ATTR_ERRMODE) {
-            return PDO::ERRMODE_EXCEPTION;
+            return $this->errmode;
         }
         ++$this->driverLookups;
         return 'sqlite';
@@ -104,11 +111,17 @@ final class RecordingPdo extends PDO
 
     public function beginTransaction(): bool
     {
+        if ($this->failBegin) {
+            return false;
+        }
         return $this->active = true;
     }
 
     public function commit(): bool
     {
+        if ($this->failCommit) {
+            return false;
+        }
         $this->active = false;
         return true;
     }
@@ -144,6 +157,34 @@ return [
         expect($db->pdo(...))->toThrow(PDOException::class);
     }),
 
+    test('connect() rejects an incompatible error mode immediately', static function (): void {
+        expect(static fn() => Database::connect('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT]))
+            ->toThrow(InvalidArgumentException::class);
+    }),
+
+    test('a returned invalid handle stays pinned instead of resolving another one', static function (): void {
+        $pdo = new RecordingPdo();
+        $pdo->errmode = PDO::ERRMODE_SILENT;
+        $calls = 0;
+        $db = new Database(static function () use (&$calls, $pdo): PDO {
+            ++$calls;
+            return $pdo;
+        });
+        expect($db->pdo(...))->toThrow(LogicException::class);
+        expect($db->pdo(...))->toThrow(LogicException::class);
+        expect($calls)->toBe(1);
+    }),
+
+    test('table names are validated before connecting', static function (): void {
+        $calls = 0;
+        $db = new Database(static function () use (&$calls): PDO {
+            ++$calls;
+            throw new RuntimeException('not connected');
+        });
+        expect(static fn() => $db->table('bad-name!'))->toThrow(InvalidArgumentException::class);
+        expect($calls)->toBe(0);
+    }),
+
     test('named and positional binding use PDO types', static function (): void {
         $pdo = new RecordingPdo();
         $db = new Database($pdo);
@@ -164,6 +205,14 @@ return [
         $pdo->statement->rows = [['value' => null]];
         expect($db->fetchValue('SQL'))->toBe(null);
         expect(static fn() => $db->fetchValue('SQL'))->toThrow(UnderflowException::class);
+    }),
+    test('cursor close failure does not replace an operation failure', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $pdo->statement->failClose = true;
+        expect(static fn() => $db->fetchValue('SQL'))->toThrow(UnderflowException::class);
+        $pdo->statement->rows = [['value' => 1]];
+        expect(static fn() => $db->fetchValue('SQL'))->toThrow(RuntimeException::class);
     }),
     test('transaction uses pinned factory, rejects nesting and preserves original error', static function (): void {
         $pdo = new RecordingPdo();
@@ -187,9 +236,40 @@ return [
             $db->transactional(static fn() => throw $error);
         } catch (Throwable $actual) {
             expect($actual)->toBe($error);
+            expect($db->pdo(...))->toThrow(LogicException::class);
             return;
         }
         throw new RuntimeException('Missing exception');
+    }),
+    test('transaction begin failure, commit failure and callback-ended transactions are rejected', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $pdo->failBegin = true;
+        expect(static fn() => $db->transactional(static fn() => null))->toThrow(RuntimeException::class);
+        expect($pdo->active)->toBe(false);
+
+        $pdo->failBegin = false;
+        expect(static fn() => $db->transactional(static function () use ($pdo): null {
+            $pdo->commit();
+            return null;
+        }))
+            ->toThrow(LogicException::class);
+        expect($pdo->active)->toBe(false);
+
+        $pdo->failCommit = true;
+        expect(static fn() => $db->transactional(static fn() => null))->toThrow(RuntimeException::class);
+        expect($pdo->active)->toBe(false);
+        $db->pdo();
+    }),
+    test('observer does not measure lazy connection resolution', static function (): void {
+        $events = 0;
+        $db = new Database(static function (): PDO {
+            throw new RuntimeException('connection failed');
+        }, observer: static function () use (&$events): void {
+            ++$events;
+        });
+        expect(static fn() => $db->perform('SQL'))->toThrow(RuntimeException::class);
+        expect($events)->toBe(0);
     }),
     test('observer records failure and cannot change query outcome', static function (): void {
         $pdo = new RecordingPdo();

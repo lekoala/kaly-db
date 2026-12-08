@@ -51,5 +51,7 @@ return [
         expect($q->params)->toBe([1, 'a', 2, 'b']);
         expect(static fn() => $sql->insert('posts', [['id' => 1], ['title' => 'x']]))->toThrow(InvalidArgumentException::class);
         expect(static fn() => $sql->insert('posts', [[]]))->toThrow(InvalidArgumentException::class);
+        // @mago-expect analysis:invalid-argument
+        expect(static fn() => $sql->insert('posts', ['not-array']))->toThrow(InvalidArgumentException::class);
     }),
 ];
