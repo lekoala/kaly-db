@@ -20,7 +20,10 @@
     "scripts": {
         "test": "@php vendor/bin/kaly-tests",
         "test:unit": "@test --tests=tests/unit",
+        "test:schema-blog": "@test --tests=tests/schema-blog",
+        "test:schema-postgres": "@php scripts/test-blog-postgres.php",
         "bench": "@php benchmarks/boot.php",
+        "bench:provisioning": "@php experiments/provisioning/benchmark.php",
         "mago:lint": "mago lint --minimum-report-level warning",
         "analyze": "mago analyze",
         "format:check": "mago fmt --check",

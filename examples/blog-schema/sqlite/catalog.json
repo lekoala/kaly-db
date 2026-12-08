@@ -1,0 +1,34 @@
+{
+  "$schema": "../../../resources/catalog.schema.json",
+  "version": 1,
+  "driver": "sqlite",
+  "sources": [
+    "schema/001-authors.sql",
+    "schema/002-posts.sql",
+    "schema/003-views.sql"
+  ],
+  "fixtures": [
+    "fixtures/reference.sql"
+  ],
+  "metadata": {
+    "application": "blog-schema-example"
+  },
+  "tables": {
+    "authors": {
+      "source": "schema/001-authors.sql",
+      "metadata": {
+        "owner": "Blog",
+        "kind": "referential"
+      }
+    },
+    "posts": {
+      "source": "schema/002-posts.sql",
+      "metadata": {
+        "owner": "Blog",
+        "kind": "aggregate",
+        "volume": "large",
+        "volumeReason": "Grows with every published article."
+      }
+    }
+  }
+}
