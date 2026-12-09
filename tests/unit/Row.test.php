@@ -123,6 +123,8 @@ return [
             'list' => '[1,"two",null]',
             'empty_list' => '[]',
             'invalid_json' => '{broken',
+            'invalid_wrong_shape' => '[broken',
+            'json_number' => '123',
             'numeric_key' => '{"1":"numeric"}',
             'big_integer' => '{"value":9223372036854775808}',
             'small_integer' => '{"value":42}',
@@ -132,10 +134,19 @@ return [
         expect($row->jsonMap('empty_map'))->toBe([]);
         expect($row->jsonList('list'))->toBe([1, 'two', null]);
         expect($row->jsonList('empty_list'))->toBe([]);
-        expect(static fn() => $row->jsonMap('list'))->toThrow(UnexpectedValueException::class, 'Expected a JSON object in column "list"');
-        expect(static fn() => $row->jsonList('map'))->toThrow(UnexpectedValueException::class, 'Expected a JSON list in column "map"');
+        expect(static fn() => $row->jsonMap('list'))->toThrow(UnexpectedValueException::class, 'got a JSON list. Use jsonList() instead.');
+        expect(static fn() => $row->jsonList('map'))->toThrow(UnexpectedValueException::class, 'got a JSON object. Use jsonMap() instead.');
         expect(static fn() => $row->jsonMap('invalid_json'))
             ->toThrow(UnexpectedValueException::class, 'Invalid JSON in column "invalid_json"');
+        expect(static fn() => $row->jsonMap('invalid_wrong_shape'))
+            ->toThrow(UnexpectedValueException::class, 'Invalid JSON in column "invalid_wrong_shape"');
+
+        try {
+            $row->jsonMap('json_number');
+            throw new LogicException('Expected a JSON shape failure');
+        } catch (UnexpectedValueException $error) {
+            expect($error->getMessage())->toBe('Expected a JSON object in column "json_number", got a JSON number.');
+        }
         expect(static fn() => $row->jsonMap('numeric_key'))
             ->toThrow(UnexpectedValueException::class, 'Expected string keys in JSON object column "numeric_key"');
         expect($row->jsonMap('big_integer'))->toBe(['value' => '9223372036854775808']);
