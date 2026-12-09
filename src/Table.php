@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Kaly\Db;
 
+use Closure;
 use Kaly\Db\Internal\Identifier;
 use LogicException;
 use UnexpectedValueException;
@@ -15,8 +16,12 @@ use UnexpectedValueException;
  */
 final readonly class Table
 {
-    /** @var (callable(array<string,mixed>):T)|null */
-    private mixed $map;
+    /**
+     * Null means unmapped associative rows. Reads branch on null because passing the nullable
+     * callable directly widens static analyzer inference to array|T.
+     * @var (Closure(array<string,mixed>):T)|null
+     */
+    private ?Closure $map;
 
     /**
      * @param (callable(array<string,mixed>):T)|null $map
@@ -27,7 +32,7 @@ final readonly class Table
         ?callable $map = null,
     ) {
         Identifier::validateTableName($name);
-        $this->map = $map;
+        $this->map = $map === null ? null : Closure::fromCallable($map);
     }
 
     /**
@@ -61,6 +66,7 @@ final readonly class Table
     /**
      * First row matching equality and IS NULL criteria combined with AND, or null.
      * Does not prove uniqueness. Ordering is explicit: without `$orderBy`, first is database-defined.
+     * A mapper returning null makes a present row indistinguishable from a missing row.
      * @param array<string,mixed> $where
      * @param array<string,string> $orderBy
      * @return T|null

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Kaly\Db\Database;
 use Kaly\Db\Parameter;
 use Kaly\Db\Sql;
+use Kaly\Db\Table;
 use Kaly\Db\Tests\DatabaseFixture;
 
 use function Kaly\Tests\expect;
@@ -29,6 +30,19 @@ final readonly class IntegrationPostRow
     public static function fromRow(array $row): self
     {
         return new self((int) $row['id'], (string) $row['title']);
+    }
+}
+
+final readonly class IntegrationTables
+{
+    public function __construct(
+        private Database $db,
+    ) {}
+
+    /** @return Table<IntegrationPostRow> */
+    public function posts(): Table
+    {
+        return $this->db->table('kaly_db_catalog_posts', map: IntegrationPostRow::fromRow(...));
     }
 }
 
@@ -80,6 +94,26 @@ $tests = [
         expect($table->update(['title' => 'written'], ['id' => 3]))->toBe(1);
         expect($table->delete(['id' => 3]))->toBe(1);
         expect($mappedCalls)->toBe($beforeWrites);
+    }),
+    test('a prebuilt typed catalog participates in commit and rollback', static function (DatabaseFixture $fixture): void {
+        $db = $fixture->db;
+        $db->execute('CREATE TEMPORARY TABLE kaly_db_catalog_posts (id INTEGER PRIMARY KEY, title VARCHAR(200) NOT NULL)');
+        $tables = new IntegrationTables($db);
+        $tables->posts()->insert(['id' => 1, 'title' => 'before transaction']);
+
+        $db->transactional(static function () use ($tables): void {
+            $tables->posts()->insert(['id' => 2, 'title' => 'committed']);
+        });
+        expect($tables->posts()->fetchOneBy(['id' => 2])?->title)->toBe('committed');
+
+        expect(static fn() => $db->transactional(static function () use ($tables): never {
+            $tables->posts()->insert(['id' => 3, 'title' => 'rolled back']);
+            expect($tables->posts()->fetchOneBy(['id' => 3])?->title)->toBe('rolled back');
+            throw new DomainException('rollback catalog write');
+        }))
+            ->toThrow(DomainException::class);
+        expect($tables->posts()->fetchOneBy(['id' => 3]))->toBe(null);
+        expect($tables->posts()->fetchOneBy(['id' => 1])?->title)->toBe('before transaction');
     }),
     test('backed enums bind in table criteria', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;

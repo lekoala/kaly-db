@@ -6,6 +6,9 @@ namespace KalyDbExample\TypedBlog;
 
 use DateTimeImmutable;
 use Kaly\Db\Database;
+use Kaly\Db\Schema\CatalogLoader;
+use Kaly\Db\Schema\SchemaBuilder;
+use Kaly\Db\Schema\SqlAssembler;
 use Kaly\Db\Table;
 use RuntimeException;
 use UnexpectedValueException;
@@ -202,21 +205,10 @@ final readonly class PostsRepository
     }
 }
 
-function readSql(string $path): string
-{
-    $sql = file_get_contents($path);
-    if (!is_string($sql)) {
-        throw new RuntimeException('Could not read SQL file: ' . $path);
-    }
-    return $sql;
-}
-
 $db = Database::connect('sqlite::memory:');
 $schemaDir = dirname(__DIR__) . '/examples/blog-schema/sqlite';
-foreach (['schema/001-authors.sql', 'schema/002-posts.sql', 'schema/003-views.sql'] as $source) {
-    $db->executeScript(readSql($schemaDir . '/' . $source));
-}
-$db->executeScript(readSql($schemaDir . '/fixtures/reference.sql'));
+$schema = SqlAssembler::assemble(CatalogLoader::load($schemaDir . '/catalog.json'));
+SchemaBuilder::build($db->pdo(), $schema);
 
 $tables = new Tables($db);
 $repository = new PostsRepository($tables);
