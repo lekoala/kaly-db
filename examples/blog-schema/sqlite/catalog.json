@@ -11,14 +11,21 @@
     "fixtures/reference.sql"
   ],
   "metadata": {
-    "application": "blog-schema-example"
+    "application": "blog-schema-example",
+    "php": {
+      "namespace": "KalyDbExperiment\\Dx026\\Generated"
+    }
   },
   "tables": {
     "authors": {
       "source": "schema/001-authors.sql",
       "metadata": {
         "owner": "Blog",
-        "kind": "referential"
+        "kind": "referential",
+        "php": {
+          "class": "AuthorRow",
+          "columns": {}
+        }
       }
     },
     "posts": {
@@ -27,7 +34,19 @@
         "owner": "Blog",
         "kind": "aggregate",
         "volume": "large",
-        "volumeReason": "Grows with every published article."
+        "volumeReason": "Grows with every published article.",
+        "php": {
+          "class": "PostRow",
+          "columns": {
+            "metadata": "jsonMap",
+            "rating": "decimal",
+            "published_at": "dateTime",
+            "updated_at": "dateTime",
+            "status": {
+              "enum": "KalyDbExperiment\\Dx026\\PostStatus"
+            }
+          }
+        }
       }
     }
   }

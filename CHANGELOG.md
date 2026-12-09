@@ -11,6 +11,7 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 - `examples/typed-blog.php` demonstrates the application-owned typed `Tables` catalog pattern with readonly rows, a backed enum and strict row decoding.
 - `Table::truncate()` explicitly removes every row using the driver's native operation, with MySQL rejected inside an active transaction to avoid an implicit commit.
 - Experimental internal SQL-first schema tooling: versioned JSON catalogs and JSON Schema, strict loading, deterministic assembly, schema/prepared fingerprints, direct disposable SQLite/PostgreSQL construction and native catalog inventory.
+- `experiments/dx-026` prototypes deterministic generation of application-owned `Tables` methods, readonly row DTOs and `Row`-based mappers from SQLite catalog inventory plus explicit PHP representation hints; it is not a supported generator API.
 - Executable blog-schema examples and kaly-tests resources for lazy worker rebuilds, SQLite file-copy isolation and PostgreSQL worker databases/template clones.
 - Reproducible provisioning and sqldef comparison evidence under `experiments/`; migration engines remain optional and separate from direct construction.
 - `Database::executeScript()` runs trusted multi-statement SQL through native `PDO::exec()` without bound parameters. `execute()` keeps its existing behavior and is documented as a one-statement API.
