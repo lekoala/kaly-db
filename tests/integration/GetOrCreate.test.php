@@ -1,0 +1,366 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Db\Database;
+use Kaly\Db\Row;
+use Kaly\Db\Tests\DatabaseFixture;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\skip;
+use function Kaly\Tests\skipIf;
+use function Kaly\Tests\test;
+
+final readonly class GetOrCreateTagRow
+{
+    public function __construct(
+        public int $id,
+        public int $tenantId,
+        public string $name,
+        public string $createdAt,
+        public string $other,
+    ) {}
+
+    /** @param array<string,mixed> $row */
+    public static function fromRow(array $row): self
+    {
+        $r = new Row($row);
+        return new self(
+            id: $r->int('id'),
+            tenantId: $r->int('tenant_id'),
+            name: $r->string('name'),
+            createdAt: $r->string('created_at'),
+            other: $r->string('other'),
+        );
+    }
+}
+
+function getOrCreatePostgreSqlMajor(DatabaseFixture $fixture): int
+{
+    if ($fixture->driver !== 'pgsql') {
+        return 0;
+    }
+    $version = $fixture->db->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
+    $matches = [];
+    if (preg_match('/\A(\d+)/', (string) $version, $matches) !== 1) {
+        return 0;
+    }
+    return (int) $matches[1];
+}
+
+function requirePostgreSql19(DatabaseFixture $fixture): void
+{
+    if ($fixture->driver !== 'pgsql' || getOrCreatePostgreSqlMajor($fixture) < 19) {
+        skip('getOrCreate currently requires PostgreSQL 19');
+    }
+}
+
+function createGetOrCreateTable(Database $db, string $tableName): void
+{
+    $db->execute(
+        "CREATE TABLE $tableName ("
+        . 'id SERIAL PRIMARY KEY, '
+        . 'tenant_id INTEGER NOT NULL, '
+        . 'name VARCHAR(100) NOT NULL, '
+        . "created_at VARCHAR(40) NOT NULL DEFAULT 'database-default', "
+        . 'other VARCHAR(100) NOT NULL UNIQUE, '
+        . 'UNIQUE (tenant_id, name)'
+        . ')',
+    );
+}
+
+function dropGetOrCreateTable(Database $db, string $tableName): void
+{
+    $db->execute("DROP TABLE IF EXISTS $tableName");
+}
+
+function writeGetOrCreateProbeScript(): string
+{
+    $scriptPath = tempnam(sys_get_temp_dir(), 'kaly-goc-');
+    if (!is_string($scriptPath)) {
+        throw new RuntimeException('Could not create the concurrency probe');
+    }
+    $autoload = dirname(__DIR__, 2) . '/vendor/autoload.php';
+    $script = <<<'PHP'
+        <?php
+
+        declare(strict_types=1);
+
+        require %AUTOLOAD%;
+
+        use Kaly\Db\Database;
+
+        $db = Database::connect(
+            getenv('KALY_DB_TEST_DSN') ?: '',
+            getenv('KALY_DB_TEST_USER') ?: null,
+            getenv('KALY_DB_TEST_PASSWORD') ?: null,
+            options: [PDO::ATTR_EMULATE_PREPARES => false],
+        );
+        file_put_contents($argv[2], (string) $db->fetchValue('SELECT pg_backend_pid()'));
+        $row = $db->table($argv[1])->getOrCreate(
+            ['tenant_id' => 3, 'name' => 'race'],
+            ['other' => 'child', 'created_at' => 'child'],
+        );
+        file_put_contents($argv[3], json_encode($row, JSON_THROW_ON_ERROR));
+        PHP;
+    $script = str_replace('%AUTOLOAD%', var_export($autoload, true), $script);
+    file_put_contents($scriptPath, $script);
+    return $scriptPath;
+}
+
+/**
+ * @param non-empty-string $stdoutPath
+ * @param non-empty-string $stderrPath
+ * @return resource
+ */
+function startGetOrCreateProbe(
+    string $scriptPath,
+    string $tableName,
+    string $readyPath,
+    string $outputPath,
+    string $stdoutPath,
+    string $stderrPath,
+): mixed {
+    $pipes = [];
+    $descriptors = [
+        0 => [0 => 'pipe', 1 => 'r'],
+        1 => [0 => 'file', 1 => $stdoutPath, 2 => 'w'],
+        2 => [0 => 'file', 1 => $stderrPath, 2 => 'w'],
+    ];
+    $process = proc_open([PHP_BINARY, $scriptPath, $tableName, $readyPath, $outputPath], $descriptors, $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Could not start the concurrency probe');
+    }
+    $stdin = $pipes[0] ?? null;
+    if (!is_resource($stdin)) {
+        throw new RuntimeException('Could not close the concurrency probe input');
+    }
+    fclose($stdin);
+    return $process;
+}
+
+/** @param resource $process */
+function waitForGetOrCreateProbeReady(mixed $process, string $readyPath, string $stderrPath): int
+{
+    $deadline = microtime(true) + 5.0;
+    while (!is_file($readyPath) && microtime(true) < $deadline) {
+        $status = proc_get_status($process);
+        if (!$status['running']) {
+            break;
+        }
+        usleep(10_000);
+    }
+    clearstatcache(true, $readyPath);
+    if (!is_file($readyPath)) {
+        $stderr = is_file($stderrPath) ? file_get_contents($stderrPath) : '';
+        throw new RuntimeException('Concurrency probe did not start: ' . (is_string($stderr) ? $stderr : ''));
+    }
+    $status = proc_get_status($process);
+    expect($status['running'])->toBe(true);
+    $pid = file_get_contents($readyPath);
+    if (!is_string($pid) || preg_match('/\A[1-9][0-9]*\z/', $pid) !== 1) {
+        throw new RuntimeException('Concurrency probe did not report its PostgreSQL backend pid');
+    }
+    return (int) $pid;
+}
+
+/** @param resource $process */
+function waitForGetOrCreateProbeExit(mixed $process): void
+{
+    $deadline = microtime(true) + 5.0;
+    do {
+        $status = proc_get_status($process);
+        if (!$status['running']) {
+            return;
+        }
+        usleep(10_000);
+    } while (microtime(true) < $deadline);
+    proc_terminate($process);
+    throw new RuntimeException('Concurrency probe stayed blocked after commit');
+}
+
+$tests = [
+    test('get-or-create maps composite keys defaults existing rows and constraint errors', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        requirePostgreSql19($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        try {
+            $table = $db->table($tableName, map: GetOrCreateTagRow::fromRow(...));
+            $created = $table->getOrCreate(['tenant_id' => 1, 'name' => 'php'], ['other' => 'first']);
+            expect($created instanceof GetOrCreateTagRow)->toBe(true);
+            expect($created->id)->toBe(1);
+            expect($created->tenantId)->toBe(1);
+            expect($created->createdAt)->toBe('database-default');
+
+            $existing = $table->getOrCreate(['tenant_id' => 1, 'name' => 'php'], ['other' => 'second', 'created_at' => 'must-not-update']);
+            expect($existing->id)->toBe(1);
+            expect($existing->createdAt)->toBe('database-default');
+            expect($existing->other)->toBe('first');
+
+            // The conflicting attempt consumed a sequence value even though no row was inserted.
+            $next = $table->getOrCreate(['tenant_id' => 1, 'name' => 'next'], ['other' => 'third']);
+            expect($next->id)->toBe(3);
+
+            expect(static fn() => $table->getOrCreate(['tenant_id' => 1, 'name' => 'other-key'], ['other' => 'first']))
+                ->toThrow(PDOException::class);
+            expect(static fn() => $table->getOrCreate(['name' => 'missing-composite-part'], ['other' => 'unused']))
+                ->toThrow(PDOException::class);
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('get-or-create participates in an existing transaction without owning it', static function (DatabaseFixture $fixture): void {
+        requirePostgreSql19($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_tx_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        try {
+            $db->transactional(static function (Database $tx) use ($tableName): void {
+                $table = $tx->table($tableName);
+                $row = $table->getOrCreate(['tenant_id' => 2, 'name' => 'transaction'], ['other' => 'tx']);
+                expect($row['other'] ?? null)->toBe('tx');
+                expect($table->fetchOneBy(['tenant_id' => 2, 'name' => 'transaction'])['other'] ?? null)->toBe('tx');
+            });
+            $table = $db->table($tableName);
+            expect($table->fetchOneBy(['tenant_id' => 2, 'name' => 'transaction'])['other'] ?? null)->toBe('tx');
+
+            expect(static fn() => $db->transactional(static function (Database $tx) use ($tableName): never {
+                $tx->table($tableName)->getOrCreate(['tenant_id' => 2, 'name' => 'rollback'], ['other' => 'rollback']);
+                throw new DomainException('rollback get-or-create');
+            }))
+                ->toThrow(DomainException::class);
+            expect($table->fetchOneBy(['tenant_id' => 2, 'name' => 'rollback']))->toBe(null);
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('get-or-create is atomic across two PostgreSQL connections', static function (DatabaseFixture $fixture): void {
+        requirePostgreSql19($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_cc_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        $scriptPath = writeGetOrCreateProbeScript();
+        $suffix = bin2hex(random_bytes(6));
+        $readyPath = sys_get_temp_dir() . '/kaly-goc-ready-' . $suffix;
+        $outputPath = sys_get_temp_dir() . '/kaly-goc-output-' . $suffix;
+        /** @var non-empty-string $stdoutPath */
+        $stdoutPath = sys_get_temp_dir() . '/kaly-goc-stdout-' . $suffix;
+        /** @var non-empty-string $stderrPath */
+        $stderrPath = sys_get_temp_dir() . '/kaly-goc-stderr-' . $suffix;
+        $process = null;
+        try {
+            $db->transactional(static function (Database $tx) use (
+                $tableName,
+                $scriptPath,
+                $readyPath,
+                $outputPath,
+                $stdoutPath,
+                $stderrPath,
+                &$process,
+            ): void {
+                $tx->table($tableName)->getOrCreate(['tenant_id' => 3, 'name' => 'race'], ['other' => 'parent', 'created_at' => 'parent']);
+                $process = startGetOrCreateProbe($scriptPath, $tableName, $readyPath, $outputPath, $stdoutPath, $stderrPath);
+                $childPid = waitForGetOrCreateProbeReady($process, $readyPath, $stderrPath);
+                $deadline = microtime(true) + 5.0;
+                do {
+                    $blocked =
+                        (int) $tx->fetchValue('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = ? AND wait_event_type IS NOT NULL', [
+                            $childPid,
+                        ]);
+                    if ($blocked === 1) {
+                        break;
+                    }
+                    usleep(10_000);
+                } while (microtime(true) < $deadline);
+                expect($blocked)->toBe(1);
+
+                // Leaving this callback commits while the child is blocked on the uncommitted key.
+            });
+            if (!is_resource($process)) {
+                throw new RuntimeException('Concurrency probe was not started');
+            }
+            waitForGetOrCreateProbeExit($process);
+
+            $output = is_file($outputPath) ? file_get_contents($outputPath) : '';
+            $stderr = is_file($stderrPath) ? file_get_contents($stderrPath) : '';
+            $payload = json_decode(is_string($output) ? $output : '', true);
+            if (!is_array($payload)) {
+                throw new RuntimeException(
+                    'Invalid concurrency probe output: ' . var_export($output, true) . ' stderr: ' . var_export($stderr, true),
+                );
+            }
+            expect($payload['other'] ?? null)->toBe('parent');
+            expect($payload['created_at'] ?? null)->toBe('parent');
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName"))->toBe(1);
+        } finally {
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach ([$scriptPath, $readyPath, $outputPath, $stdoutPath, $stderrPath] as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('PostgreSQL versions differ natively on ON CONFLICT DO SELECT', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql') {
+            skip('PostgreSQL syntax matrix');
+        }
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_syntax_' . bin2hex(random_bytes(6));
+        $db->execute("CREATE TEMPORARY TABLE $tableName (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL UNIQUE)");
+        $sql = "INSERT INTO $tableName (id, name) VALUES (1, 'php') ON CONFLICT (name) DO SELECT RETURNING *";
+        if (getOrCreatePostgreSqlMajor($fixture) >= 19) {
+            expect($db->fetchOne($sql)['name'] ?? null)->toBe('php');
+        } else {
+            expect(static fn() => $db->fetchOne($sql))->toThrow(PDOException::class);
+        }
+    }),
+    test('before-insert triggers run even when get-or-create selects an existing row', static function (DatabaseFixture $fixture): void {
+        requirePostgreSql19($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_trig_' . bin2hex(random_bytes(6));
+        $logTable = $tableName . '_log';
+        $functionName = $tableName . '_fn';
+        createGetOrCreateTable($db, $tableName);
+        try {
+            $db->execute("CREATE TABLE $logTable (name VARCHAR(100) NOT NULL)");
+            $db->execute(
+                "CREATE FUNCTION $functionName() RETURNS trigger LANGUAGE plpgsql AS "
+                . '$trigger$ BEGIN INSERT INTO '
+                . $logTable
+                . ' (name) VALUES (NEW.name); RETURN NEW; END; $trigger$',
+            );
+            $db->execute("CREATE TRIGGER {$tableName}_before BEFORE INSERT ON $tableName FOR EACH ROW EXECUTE FUNCTION $functionName()");
+
+            $table = $db->table($tableName);
+            $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'one']);
+            $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'two']);
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $logTable WHERE name = 'triggered'"))->toBe(2);
+        } finally {
+            $db->execute("DROP TABLE IF EXISTS $logTable");
+            dropGetOrCreateTable($db, $tableName);
+            $db->execute("DROP FUNCTION IF EXISTS $functionName()");
+        }
+    }),
+    test('engines without PostgreSQL 19 fail explicitly before executing SQL', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver === 'pgsql' && getOrCreatePostgreSqlMajor($fixture) >= 19) {
+            skip('PostgreSQL 19 is supported');
+        }
+        $table = $fixture->db->table($fixture->tableName);
+        expect(static fn() => $table->getOrCreate(['id' => 1]))->toThrow(LogicException::class);
+    }),
+];
+
+$driver = DatabaseFixture::driverFromDsn();
+return skipIf(
+    getenv('KALY_DB_REQUIRE_DRIVER') !== '1' && !in_array($driver, PDO::getAvailableDrivers(), true),
+    "Missing PDO driver $driver",
+    $tests,
+);

@@ -58,7 +58,7 @@ $posts->fetchByAuthorId($authorId, limit: 50);  // list<PostRow>
 $posts->updateById($id, ['published_at' => $clock->now()]);
 ```
 
-The generator can use native SQL with `$db->fetchOne(..., map: PostRow::fromRow(...))` or delegate dynamic assignments to common CRUD. Use explicit projections and deterministic sorting where required, not blind `SELECT *`. For PostgreSQL `RETURNING` and `ON CONFLICT`, generate native SQL; do not impose those semantics on the common layer.
+The generator can use native SQL with `$db->fetchOne(..., map: PostRow::fromRow(...))` or delegate dynamic assignments to common CRUD. Use explicit projections and deterministic sorting where required, not blind `SELECT *`. For PostgreSQL `RETURNING` and `ON CONFLICT`, generate native SQL or use an explicitly capability-gated primitive such as `getOrCreate()`; do not emulate those semantics portably when the engine cannot preserve their guarantees.
 
 ## Index-aware access as a structural contract
 

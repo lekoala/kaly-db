@@ -27,7 +27,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Script files | `executeScript()` takes SQL text only, with no path detection; `executeFile()` reads a trusted developer-controlled path as given (no base directory or sandbox) and delegates to it; missing/unreadable fails before connecting. File loading only, no migration bookkeeping |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
 | Criteria | Equality, `AND`, `IS NULL` only; empty read criteria mean all rows; no fragments in `WHERE` helpers |
-| Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
+| Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL; `getOrCreate()` is capability-gated to PostgreSQL 19+ rather than emulated |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in. `Row::dateTime()` requires explicit offsets bounded to ±15:59 and preserves up to microseconds rather than inventing a timezone or truncating precision |
@@ -54,4 +54,4 @@ Revisit the minimum when PHP 8.4 nears the end of its security support, when kal
 
 ## Out of scope
 
-Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder, runtime table registries and migrations. Native SQL remains the answer for anything beyond simple CRUD. Application-owned typed `Tables` catalogs are ordinary PHP and may become generated artifacts; they are not an ORM or runtime framework. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).
+Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder, runtime table registries, generic upserts and migrations. Native SQL remains the answer for anything beyond simple CRUD and explicitly capability-gated primitives. Application-owned typed `Tables` catalogs are ordinary PHP and may become generated artifacts; they are not an ORM or runtime framework. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).

@@ -132,6 +132,17 @@ function mappedTableOne(Database $db): ?Post
     return $db->table('posts', map: Post::fromRow(...))->fetchOneBy(['id' => 42]);
 }
 
+/** @return array<string,mixed> */
+function unmappedTableGetOrCreate(Database $db): array
+{
+    return $db->table('posts')->getOrCreate(['id' => 42]);
+}
+
+function mappedTableGetOrCreate(Database $db): Post
+{
+    return $db->table('posts', map: Post::fromRow(...))->getOrCreate(['id' => 42]);
+}
+
 /** @return Table<Post> */
 function catalogTable(PostTables $tables): Table
 {

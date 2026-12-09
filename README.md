@@ -132,6 +132,7 @@ $users = $db->table('users');
 
 $users->insert(['id' => 7, 'email' => $email]);
 $users->insertMany([$row1, $row2]);
+$users->getOrCreate(['email' => $email], ['created_at' => $clock->now()]); // PostgreSQL 19+
 $users->fetchOneBy(['id' => 7]);
 $users->fetchAll(orderBy: ['id' => 'ASC']);
 $users->fetchBy(['active' => true], orderBy: ['id' => 'ASC'], limit: 50, offset: 100);
@@ -142,7 +143,11 @@ $users->exists(['email' => $email]);
 $users->count(['active' => true]);
 ```
 
-Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or upserts, write the SQL. Empty read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
+Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or general upserts, write the SQL. Empty read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
+
+`getOrCreate($key, $values = [])` is the one narrow exception to generic upsert staying native SQL. It is available only on PostgreSQL 19 or newer and compiles to one `INSERT ... ON CONFLICT (...) DO SELECT RETURNING *` statement. `$key` must be non-empty, contain no null or SQL expression, and exactly match a usable non-partial unique index or unique constraint. `$values` only initializes a newly inserted row and cannot overwrite a key column. An existing row is returned through the table mapper and is never updated. A missing matching unique index, a conflict on another constraint and every other database error fail explicitly. No transaction, retry, schema introspection, fake update or error-message parsing is hidden in the call.
+
+The insertion is genuinely attempted even when the key already exists: PostgreSQL sequences may advance and `BEFORE INSERT` triggers may execute. PostgreSQL 18, SQLite, MySQL and MariaDB are currently rejected before execution. Their possible fallbacks all weaken the contract without an explicit transaction or additional locking: `DO NOTHING RETURNING` + `SELECT` has an autocommit deletion race, while MySQL/MariaDB error `1062` does not identify which unique constraint failed, ordinary `REPEATABLE READ` reads can use an older snapshot, and parsing error messages or using `INSERT IGNORE`/fake updates is intentionally out of scope.
 
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
 
@@ -177,7 +182,7 @@ $rows = $posts->fetchBy();                    // list<PostRow>
 $post = $posts->fetchOneBy(['id' => 42]);      // ?PostRow
 ```
 
-Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
+Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. `getOrCreate()` writes arrays but returns its row through the mapper. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
 
 For an application schema, write a small ordinary PHP catalog yourself. It is not a runtime registry, base class or framework integration:
 

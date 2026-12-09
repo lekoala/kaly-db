@@ -7,6 +7,8 @@ namespace Kaly\Db;
 use Closure;
 use Kaly\Db\Internal\Identifier;
 use LogicException;
+use PDO;
+use RuntimeException;
 use UnexpectedValueException;
 
 /**
@@ -80,6 +82,38 @@ final readonly class Table
             return $row;
         }
         return $this->db->fetchOne($query->sql, $query->params, $this->map);
+    }
+
+    /**
+     * Atomically insert a row or return the existing row conflicting on `$key`.
+     * PostgreSQL 19 or newer only: the key must exactly match a usable non-partial unique index or constraint,
+     * must be non-empty and cannot contain null. Initialization values cannot overwrite
+     * key columns. An existing row is never updated; a conflict on another constraint,
+     * a missing matching unique index or an unsupported server fails explicitly.
+     * No hidden transaction or retry is used. The insertion is genuinely attempted:
+     * sequences may advance and BEFORE INSERT triggers may run even for an existing row.
+     * @param non-empty-array<string,mixed> $key
+     * @param array<string,mixed> $values
+     * @return T
+     */
+    public function getOrCreate(array $key, array $values = []): mixed
+    {
+        $crud = $this->db->crudSql();
+        $query = $crud->getOrCreate($this->name, $key, $values);
+        if ($crud->driver() !== 'pgsql' || !$this->supportsPostgreSqlGetOrCreate()) {
+            throw new LogicException('getOrCreate requires PostgreSQL 19 or newer');
+        }
+
+        if ($this->map === null) {
+            /** @var T|null $row */
+            $row = $this->db->fetchOne($query->sql, $query->params);
+        } else {
+            $row = $this->db->fetchOne($query->sql, $query->params, $this->map);
+        }
+        if ($row === null) {
+            throw new RuntimeException('getOrCreate did not return a row');
+        }
+        return $row;
     }
 
     /**
@@ -168,5 +202,18 @@ final readonly class Table
     {
         $query = $this->db->crudSql()->exists($this->name, $where);
         return $this->db->fetchOne($query->sql, $query->params) !== null;
+    }
+
+    private function supportsPostgreSqlGetOrCreate(): bool
+    {
+        $version = $this->db->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
+        if (!is_string($version) && !is_int($version) && !is_float($version)) {
+            return false;
+        }
+        $matches = [];
+        if (preg_match('/\A(\d+)/', (string) $version, $matches) !== 1) {
+            return false;
+        }
+        return (int) $matches[1] >= 19;
     }
 }

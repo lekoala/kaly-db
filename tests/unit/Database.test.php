@@ -70,6 +70,7 @@ final class RecordingPdo extends PDO
     public int $driverLookups = 0;
     public int $errmode = PDO::ERRMODE_EXCEPTION;
     public string $driver = 'sqlite';
+    public string $serverVersion = '19.0';
 
     public function __construct()
     {
@@ -82,6 +83,9 @@ final class RecordingPdo extends PDO
             return $this->errmode;
         }
         ++$this->driverLookups;
+        if ($attribute === PDO::ATTR_SERVER_VERSION) {
+            return $this->serverVersion;
+        }
         return $this->driver;
     }
 
@@ -421,6 +425,31 @@ return [
         $mysqlPdo->active = false;
         $mysqlDb->table('posts')->truncate();
         expect($mysqlPdo->queries)->toBe(['TRUNCATE TABLE `posts`']);
+    }),
+    test('table get-or-create requires PostgreSQL 19 and uses one returning statement', static function (): void {
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $pdo->statement->rows = [['id' => 1, 'name' => 'php']];
+        $db = new Database($pdo);
+        $row = $db->table('tags')->getOrCreate(['name' => 'php'], ['created_at' => 'now']);
+        expect($row)->toBe(['id' => 1, 'name' => 'php']);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "created_at") VALUES (?, ?) ON CONFLICT ("name") DO SELECT RETURNING *',
+        ]);
+
+        $oldPdo = new RecordingPdo();
+        $oldPdo->driver = 'pgsql';
+        $oldPdo->serverVersion = '18.3';
+        expect(static fn() => new Database($oldPdo)
+            ->table('tags')
+            ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
+        expect($oldPdo->queries)->toBe([]);
+
+        $sqlitePdo = new RecordingPdo();
+        expect(static fn() => new Database($sqlitePdo)
+            ->table('tags')
+            ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
+        expect($sqlitePdo->queries)->toBe([]);
     }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();
