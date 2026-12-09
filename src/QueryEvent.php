@@ -6,7 +6,7 @@ namespace Kaly\Db;
 
 use Throwable;
 
-/** Measures prepare/bind/execute after connection resolution, or whole-script execution for executeScript(). No parameter values. */
+/** Measures prepare/bind/execute after connection resolution, or whole-script execution for executeScript()/executeFile(). No parameter values. */
 final readonly class QueryEvent
 {
     public function __construct(
