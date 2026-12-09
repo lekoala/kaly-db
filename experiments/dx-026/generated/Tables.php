@@ -14,10 +14,10 @@ final readonly class Tables
         private Database $db,
     ) {}
 
-    /** @return Table<AuthorRow> */
+    /** @return Table<AuthorsRow> */
     public function authors(): Table
     {
-        return $this->db->table('authors', map: AuthorRow::fromRow(...));
+        return $this->db->table('authors', map: AuthorsRow::fromRow(...));
     }
 
     /** @return Table<PostRow> */

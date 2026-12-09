@@ -7,7 +7,7 @@ use Kaly\Db\Database;
 use Kaly\Db\Schema\CatalogLoader;
 use Kaly\Db\Schema\SchemaBuilder;
 use Kaly\Db\Schema\SqlAssembler;
-use KalyDbExperiment\Dx026\Generated\AuthorRow;
+use KalyDbExperiment\Dx026\Generated\AuthorsRow;
 use KalyDbExperiment\Dx026\Generated\PostRow;
 use KalyDbExperiment\Dx026\Generated\Tables;
 use KalyDbExperiment\Dx026\PostStatus;
@@ -50,7 +50,7 @@ if (!$draft instanceof PostRow || $draft->publishedAt !== null) {
 }
 
 $author = $tables->authors()->fetchOneBy(['id' => $post->authorId]);
-if (!$author instanceof AuthorRow || $author->email !== 'alice@example.test') {
+if (!$author instanceof AuthorsRow || $author->email !== 'alice@example.test') {
     throw new RuntimeException('Generated authors mapper failed');
 }
 

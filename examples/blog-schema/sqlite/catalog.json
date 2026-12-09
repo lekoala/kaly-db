@@ -21,11 +21,7 @@
       "source": "schema/001-authors.sql",
       "metadata": {
         "owner": "Blog",
-        "kind": "referential",
-        "php": {
-          "class": "AuthorRow",
-          "columns": {}
-        }
+        "kind": "referential"
       }
     },
     "posts": {

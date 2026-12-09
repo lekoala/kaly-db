@@ -78,7 +78,7 @@ Catalog metadata and formatting of `catalog.json` do not affect fingerprints. Re
 
 ## Direct construction
 
-`SchemaBuilder` is internal. It verifies the PDO driver, requires `PDO::ERRMODE_EXCEPTION`, refuses an already-open transaction and executes schema plus fixtures in one transaction:
+`SchemaBuilder` is internal. It verifies the PDO driver, requires `PDO::ERRMODE_EXCEPTION` and refuses an already-open transaction. `build()` executes schema plus fixtures in one transaction; `buildSchema()` executes only structural SQL for tooling such as generation, so fixture validity remains separate:
 
 ```php
 use Kaly\Db\Schema\CatalogLoader;
