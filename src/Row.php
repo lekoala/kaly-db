@@ -327,7 +327,7 @@ final readonly class Row
             return 'a JSON list';
         }
         if (is_string($decoded)) {
-            return 'a JSON string';
+            return str_starts_with($trimmed, '"') ? 'a JSON string' : 'a JSON number';
         }
         if (is_int($decoded) || is_float($decoded)) {
             return 'a JSON number';

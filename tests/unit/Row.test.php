@@ -125,6 +125,9 @@ return [
             'invalid_json' => '{broken',
             'invalid_wrong_shape' => '[broken',
             'json_number' => '123',
+            'oversized_positive' => '9223372036854775808',
+            'oversized_negative' => '-9223372036854775809',
+            'quoted_digits' => '"9223372036854775808"',
             'numeric_key' => '{"1":"numeric"}',
             'big_integer' => '{"value":9223372036854775808}',
             'small_integer' => '{"value":42}',
@@ -147,6 +150,9 @@ return [
         } catch (UnexpectedValueException $error) {
             expect($error->getMessage())->toBe('Expected a JSON object in column "json_number", got a JSON number.');
         }
+        expect(static fn() => $row->jsonMap('oversized_positive'))->toThrow(UnexpectedValueException::class, 'got a JSON number.');
+        expect(static fn() => $row->jsonMapOrNull('oversized_negative'))->toThrow(UnexpectedValueException::class, 'got a JSON number.');
+        expect(static fn() => $row->jsonListOrNull('quoted_digits'))->toThrow(UnexpectedValueException::class, 'got a JSON string.');
         expect(static fn() => $row->jsonMap('numeric_key'))
             ->toThrow(UnexpectedValueException::class, 'Expected string keys in JSON object column "numeric_key"');
         expect($row->jsonMap('big_integer'))->toBe(['value' => '9223372036854775808']);
