@@ -42,8 +42,8 @@ Generate from a verified schema model, initially derived from native PostgreSQL 
 
 Initial targets:
 
-- Application-owned `Tables` catalog methods returning `Table<Row>` with one declared SQL table name and row mapper per table. The shape is manually validated by `examples/typed-blog.php` before any generator exists. Generated methods must support both generated row types and application-owned row classes with custom mappers.
-- Row DTOs (readonly, typed fields) and backed enums where the mapping is unambiguous.
+- Application-owned `Tables` catalog methods returning `Table<PostRow>` (or the table's own row type) with one declared SQL table name and row mapper per table. The shape is manually validated by `examples/typed-blog.php` before any generator exists. Generated methods must support both generated row types and application-owned row classes with custom mappers.
+- Row DTOs (readonly, typed fields) and backed enums where the mapping is unambiguous. Generated mappers should call `Row` accessors rather than duplicating conversion utilities.
 - Insert shape: distinguish required, optional/defaulted, nullable and generated columns. Absence and explicit null are different. Do not copy DB defaults into PHP unless deliberately chosen.
 - Update shapes with optional keys; no implicit changes or dirty tracking.
 - CRUD by primary key, including composite keys; return affected count or explicit returned row when supported.

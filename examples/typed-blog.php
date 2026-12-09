@@ -6,12 +6,12 @@ namespace KalyDbExample\TypedBlog;
 
 use DateTimeImmutable;
 use Kaly\Db\Database;
+use Kaly\Db\Row;
 use Kaly\Db\Schema\CatalogLoader;
 use Kaly\Db\Schema\SchemaBuilder;
 use Kaly\Db\Schema\SqlAssembler;
 use Kaly\Db\Table;
 use RuntimeException;
-use UnexpectedValueException;
 
 require dirname(__DIR__) . '/tests/bootstrap.php';
 
@@ -20,89 +20,6 @@ enum PostStatus: string
     case Draft = 'draft';
     case Published = 'published';
     case Archived = 'archived';
-}
-
-/** @param array<string,mixed> $row */
-function rowValue(array $row, string $key): mixed
-{
-    if (!array_key_exists($key, $row)) {
-        throw new UnexpectedValueException('Missing row column: ' . $key);
-    }
-    return $row[$key];
-}
-
-/** @param array<string,mixed> $row */
-function rowInt(array $row, string $key): int
-{
-    $value = rowValue($row, $key);
-    if (is_int($value)) {
-        return $value;
-    }
-    if (is_string($value) && preg_match('/\A-?[0-9]+\z/', $value) === 1 && (string) (int) $value === $value) {
-        return (int) $value;
-    }
-    throw new UnexpectedValueException('Expected an integer row value for ' . $key);
-}
-
-/** @param array<string,mixed> $row */
-function rowString(array $row, string $key): string
-{
-    $value = rowValue($row, $key);
-    if (!is_string($value)) {
-        throw new UnexpectedValueException('Expected a string row value for ' . $key);
-    }
-    return $value;
-}
-
-function strictInstant(string $value, string $key): DateTimeImmutable
-{
-    $instant = DateTimeImmutable::createFromFormat('Y-m-d H:i:sP', $value);
-    if ($instant === false || $instant->format('Y-m-d H:i:sP') !== $value) {
-        throw new UnexpectedValueException('Expected a Y-m-d H:i:sP instant for ' . $key);
-    }
-    return $instant;
-}
-
-/** @param array<string,mixed> $row */
-function rowInstant(array $row, string $key): DateTimeImmutable
-{
-    return strictInstant(rowString($row, $key), $key);
-}
-
-/** @param array<string,mixed> $row */
-function rowNullableInstant(array $row, string $key): ?DateTimeImmutable
-{
-    $value = rowValue($row, $key);
-    if ($value === null) {
-        return null;
-    }
-    if (!is_string($value)) {
-        throw new UnexpectedValueException('Expected a nullable string instant for ' . $key);
-    }
-    return strictInstant($value, $key);
-}
-
-/**
- * @param array<string,mixed> $row
- * @return array<string,mixed>
- */
-function rowJsonObject(array $row, string $key): array
-{
-    $json = rowString($row, $key);
-    if (!str_starts_with(ltrim($json), '{')) {
-        throw new UnexpectedValueException('Expected a JSON object for ' . $key);
-    }
-    $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-    if (!is_array($decoded)) {
-        throw new UnexpectedValueException('Expected a JSON object for ' . $key);
-    }
-    foreach (array_keys($decoded) as $decodedKey) {
-        if (!is_string($decodedKey)) {
-            throw new UnexpectedValueException('Expected string keys in JSON object for ' . $key);
-        }
-    }
-    /** @var array<string,mixed> $decoded */
-    return $decoded;
 }
 
 final readonly class AuthorRow
@@ -116,7 +33,8 @@ final readonly class AuthorRow
     /** @param array<string,mixed> $row */
     public static function fromRow(array $row): self
     {
-        return new self(rowInt($row, 'id'), rowString($row, 'email'), rowString($row, 'name'));
+        $r = new Row($row);
+        return new self(id: $r->int('id'), email: $r->string('email'), name: $r->string('name'));
     }
 }
 
@@ -140,20 +58,17 @@ final readonly class PostRow
     /** @param array<string,mixed> $row */
     public static function fromRow(array $row): self
     {
-        $status = PostStatus::tryFrom(rowString($row, 'status'));
-        if ($status === null) {
-            throw new UnexpectedValueException('Unknown post status');
-        }
+        $r = new Row($row);
         return new self(
-            rowInt($row, 'id'),
-            rowInt($row, 'author_id'),
-            rowString($row, 'slug'),
-            rowString($row, 'title'),
-            $status,
-            rowJsonObject($row, 'metadata'),
-            rowString($row, 'rating'),
-            rowNullableInstant($row, 'published_at'),
-            rowInstant($row, 'updated_at'),
+            id: $r->int('id'),
+            authorId: $r->int('author_id'),
+            slug: $r->string('slug'),
+            title: $r->string('title'),
+            status: $r->enum('status', PostStatus::class),
+            metadata: $r->jsonMap('metadata'),
+            rating: $r->decimal('rating'),
+            publishedAt: $r->dateTimeOrNull('published_at'),
+            updatedAt: $r->dateTime('updated_at'),
         );
     }
 }

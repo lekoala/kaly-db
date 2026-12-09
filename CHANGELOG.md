@@ -4,6 +4,7 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+- `Row` decodes one associative PDO row through explicit typed accessors (`int`, `string`, `bool`, finite `float` with underflow detection, exact `decimal`, JSON object/list with out-of-range integers as strings, offset-aware `dateTime`, backed `enum` and nullable variants). It distinguishes missing columns, NULL and invalid representations with column-aware failures, without reflection or automatic hydration.
 - `Table` is generic over its read row type and accepts an explicit table-level mapper through `Database::table(..., map: ...)`; unmapped tables still return associative PDO rows and writes remain array-based.
 - Breaking: `Table::fetchOneBy()` now has native return type `mixed` because a mapper can return any row representation; the precise type is carried by `Table<T>`.
 - `Table::fetchAll()` makes whole-table reads explicit, and empty read criteria no longer generate an artificial `WHERE 1 = 1` clause.
