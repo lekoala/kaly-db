@@ -63,6 +63,45 @@ $posts = $db->fetchAll('SELECT id, title FROM posts ORDER BY id', map: PostSumma
 // list<PostSummary>, as understood by static analysis
 ```
 
+### Decoding row values
+
+`Row` is the small output-side companion to `Parameter`: construct it inside an explicit mapper and decode columns by contract. It does no reflection or automatic hydration.
+
+```php
+use Kaly\Db\Row;
+
+final readonly class PostRow
+{
+    /** @param array<string,mixed> $metadata */
+    public function __construct(
+        public int $id,
+        public PostStatus $status,
+        public array $metadata,
+        public string $rating,
+        public ?DateTimeImmutable $publishedAt,
+    ) {}
+
+    /** @param array<string,mixed> $row */
+    public static function fromRow(array $row): self
+    {
+        $r = new Row($row);
+        return new self(
+            id: $r->int('id'),
+            status: $r->enum('status', PostStatus::class),
+            metadata: $r->jsonMap('metadata'),
+            rating: $r->decimal('rating'),
+            publishedAt: $r->dateTimeOrNull('published_at'),
+        );
+    }
+}
+```
+
+The initial surface is `value()` plus `int()`, `string()`, `bool()`, `float()`, `decimal()`, `jsonMap()`, `jsonList()`, `dateTime()` and `enum()`, each typed accessor also having an `OrNull` variant. A missing column, a SQL `NULL` in a non-nullable accessor and an invalid representation are distinct `UnexpectedValueException` diagnostics naming the column. `OrNull` means the column is nullable; it never turns malformed JSON, a bad enum backing value or another conversion error into `null`.
+
+Conversions accept only representations PDO drivers actually use for the requested contract: canonical integer text as well as integers, boolean values or their `0`/`1`/`t`/`f` driver representations, finite numeric floats, exact decimal text, JSON text and backed-enum backing values. Strings and exact decimals are not coerced from arbitrary scalars. `decimal()` preserves scale (`"9.50"` stays `"9.50"`) and rejects approximate floats; store exact decimals in native decimal types or text, not in a float column.
+
+`dateTime()` accepts SQL date-time text such as `2026-01-02 03:04:05[.123456]+00:00`, including PostgreSQL's compact numeric offsets and `Z`. It requires an explicit offset because a naive `TIMESTAMP`/`DATETIME` has no timezone to invent, and accepts at most six fractional digits because more precision would otherwise be truncated silently. Civil dates and naive times remain application contracts outside this class. `jsonMap()` rejects numeric object keys because PHP arrays cast them to integers and could no longer honor `array<string,mixed>`.
+
 A few precise semantics worth knowing:
 
 - `fetchOne()` returns the **first** row; it does not check that only one exists.
@@ -187,7 +226,7 @@ $db->transactional(function (Database $tx) use ($tables, $slug): void {
 });
 ```
 
-The generated-code shape is demonstrated manually in [examples/typed-blog.php](examples/typed-blog.php), including readonly rows, a backed enum, strict mapper decoding and a repository. That file is also the minimal probe for manual Intelephense verification: no consumer-side `@var` annotations are needed to type `$published` or repository results. The catalog is the PHP representation of the schema, not an ORM.
+The generated-code shape is demonstrated manually in [examples/typed-blog.php](examples/typed-blog.php), including readonly rows, a backed enum, `Row`-based strict mapper decoding and a repository. That file is also the minimal probe for manual Intelephense verification: no consumer-side `@var` annotations are needed to type `$published` or repository results. The catalog is the PHP representation of the schema, not an ORM.
 
 ## Parameters
 

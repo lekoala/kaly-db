@@ -11,6 +11,7 @@ namespace Kaly\Db\Tests\Types;
 
 use Generator;
 use Kaly\Db\Database;
+use Kaly\Db\Row;
 use Kaly\Db\Table;
 
 final readonly class Post
@@ -27,6 +28,12 @@ final readonly class Post
 }
 
 final readonly class Other {}
+
+enum TypePostStatus: string
+{
+    case Draft = 'draft';
+    case Published = 'published';
+}
 
 final readonly class PostTables
 {
@@ -151,6 +158,28 @@ function catalogOne(PostTables $tables): ?Post
 function lastId(Database $db): string|false
 {
     return $db->lastInsertId();
+}
+
+function rowEnum(Row $row): TypePostStatus
+{
+    return $row->enum('status', TypePostStatus::class);
+}
+
+function rowEnumOrNull(Row $row): ?TypePostStatus
+{
+    return $row->enumOrNull('status', TypePostStatus::class);
+}
+
+/** @return array<string,mixed> */
+function rowJsonMap(Row $row): array
+{
+    return $row->jsonMap('metadata');
+}
+
+/** @return list<mixed>|null */
+function rowJsonListOrNull(Row $row): ?array
+{
+    return $row->jsonListOrNull('tags');
 }
 
 /** Negative case: the mapped type must not widen to an unrelated class. */

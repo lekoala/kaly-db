@@ -9,6 +9,7 @@ PDO already executes native SQL well. kaly-db removes the repetitive prepare/bin
 - `Database`: wraps an existing PDO, resolves a factory on first use, or connects on first use from a DSN (`Database::connect()`). A returned handle is pinned even when validation rejects it; a factory that throws may be retried. One execution path for binding, fetching, mapping, top-level transactions and optional observation.
 - `Table`: the only CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`. An optional explicit row mapper affects row reads only; writes remain arrays and criteria.
 - `Parameter`, `ParameterEncoder`, `DateTimeEncoder`: explicit input conversion, including JSON bound as text. Driver output is left untouched.
+- `Row`: explicit output decoding for one associative PDO row, used by application or generated mappers. Column-aware failures distinguish missing columns, NULL and invalid representations; no reflection or automatic hydration.
 - `Sql`, `SqlFragment`: developer-written SQL expressions with bound positional values, accepted in insert/update values.
 - `Kaly\Db\Internal`: implementation details, outside the compatibility promise.
 
@@ -29,7 +30,8 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
-| Time | Supplied by the application; date encoding is opt-in |
+| Time | Supplied by the application; date encoding is opt-in. `Row::dateTime()` requires explicit offsets and preserves up to microseconds rather than inventing a timezone or truncating precision |
+| Row decoding | Explicit per-column contract in mappers; nullable accessors accept only SQL NULL, never conversion failure; no global output normalization |
 | Observation | Statement execution only after connection resolution; one event per `executeScript()`/`executeFile()` script; best effort; no parameter values |
 | Dependencies | PHP 8.4+ and PDO only |
 

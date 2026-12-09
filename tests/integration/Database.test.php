@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Kaly\Db\Database;
 use Kaly\Db\Parameter;
+use Kaly\Db\Row;
 use Kaly\Db\Sql;
 use Kaly\Db\Table;
 use Kaly\Db\Tests\DatabaseFixture;
@@ -26,10 +27,11 @@ final readonly class IntegrationPostRow
         public string $title,
     ) {}
 
-    /** @param array<array-key,mixed> $row */
+    /** @param array<string,mixed> $row */
     public static function fromRow(array $row): self
     {
-        return new self((int) $row['id'], (string) $row['title']);
+        $r = new Row($row);
+        return new self($r->int('id'), $r->string('title'));
     }
 }
 
@@ -70,6 +72,7 @@ $tests = [
         /** @var callable(array<string,mixed>):IntegrationPostRow $mapper */
         $mapper = static function (array $row) use (&$mappedCalls): IntegrationPostRow {
             ++$mappedCalls;
+            /** @var array<string,mixed> $row */
             return IntegrationPostRow::fromRow($row);
         };
         $table = $fixture->db->table($fixture->tableName, map: $mapper);
@@ -127,6 +130,85 @@ $tests = [
         $rows = $table->fetchBy(['status' => IntegrationStatus::Published]);
         expect(count($rows))->toBe(1);
         expect($rows[0]['label'] ?? null)->toBe('published');
+    }),
+    test('Row decodes scalar JSON decimal enum and datetime representations returned by the driver', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        $db = $fixture->db;
+        $tableName = 'kaly_db_row_' . bin2hex(random_bytes(6));
+        $jsonType = match ($fixture->driver) {
+            'pgsql' => 'JSONB',
+            'mysql' => 'JSON',
+            default => 'TEXT',
+        };
+        $decimalType = match ($fixture->driver) {
+            'pgsql', 'mysql' => 'DECIMAL(10,2)',
+            default => 'TEXT',
+        };
+        $floatType = match ($fixture->driver) {
+            'pgsql' => 'DOUBLE PRECISION',
+            'mysql' => 'DOUBLE',
+            default => 'REAL',
+        };
+        $db->execute(
+            "CREATE TEMPORARY TABLE $tableName (id INTEGER PRIMARY KEY, active BOOLEAN NOT NULL, status VARCHAR(20) NOT NULL, "
+            . "payload $jsonType NOT NULL, rating $decimalType NOT NULL, ratio $floatType NOT NULL, updated_at VARCHAR(40) NOT NULL)",
+        );
+        $db->execute("INSERT INTO $tableName (id, active, status, payload, rating, ratio, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+            1,
+            true,
+            IntegrationStatus::Published,
+            '{"featured":true}',
+            '9.50',
+            1.25,
+            '2026-01-02 03:04:05.123456+00:00',
+        ]);
+
+        $native = $db->fetchOne("SELECT active, status, payload, rating, ratio, updated_at FROM $tableName WHERE id = 1");
+        if ($native === null) {
+            throw new RuntimeException('Missing row representation fixture');
+        }
+        $row = new Row($native);
+        expect($row->bool('active'))->toBe(true);
+        expect($row->enum('status', IntegrationStatus::class))->toBe(IntegrationStatus::Published);
+        expect($row->jsonMap('payload'))->toBe(['featured' => true]);
+        expect($row->decimal('rating'))->toBe('9.50');
+        expect($row->float('ratio'))->toBe(1.25);
+        expect($row->dateTime('updated_at')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.123456+00:00');
+    }),
+    test('Row decodes PostgreSQL timestamptz output as an explicit instant', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql') {
+            skip('PostgreSQL timestamptz representation');
+        }
+        $db = $fixture->db;
+        $tableName = 'kaly_db_row_ts_' . bin2hex(random_bytes(6));
+        $db->execute("SET TIME ZONE 'UTC'");
+        $db->execute("CREATE TEMPORARY TABLE $tableName (event_at TIMESTAMPTZ(6) NOT NULL)");
+        $db->execute("INSERT INTO $tableName (event_at) VALUES (?)", ['2026-01-02 03:04:05.123456+05:30']);
+
+        $native = $db->fetchOne("SELECT event_at FROM $tableName");
+        if ($native === null) {
+            throw new RuntimeException('Missing timestamptz fixture');
+        }
+        $instant = new Row($native)->dateTime('event_at');
+        expect($instant->format('u'))->toBe('123456');
+        expect($instant->getTimestamp())->toBe(new DateTimeImmutable('2026-01-02 03:04:05.123456+05:30')->getTimestamp());
+    }),
+    test('Row rejects native naive datetime output instead of inventing a timezone', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver === 'sqlite') {
+            skip('SQLite has no native datetime type');
+        }
+        $db = $fixture->db;
+        $tableName = 'kaly_db_row_naive_' . bin2hex(random_bytes(6));
+        $type = $fixture->driver === 'pgsql' ? 'TIMESTAMP(6)' : 'DATETIME(6)';
+        $db->execute("CREATE TEMPORARY TABLE $tableName (event_at $type NOT NULL)");
+        $db->execute("INSERT INTO $tableName (event_at) VALUES (?)", ['2026-01-02 03:04:05.123456']);
+
+        $native = $db->fetchOne("SELECT event_at FROM $tableName");
+        if ($native === null) {
+            throw new RuntimeException('Missing naive datetime fixture');
+        }
+        expect(static fn() => new Row($native)->dateTime('event_at'))->toThrow(UnexpectedValueException::class);
     }),
     test('table mapper exceptions propagate from row reads', static function (DatabaseFixture $fixture): void {
         $failure = new DomainException('invalid row');
