@@ -23,6 +23,20 @@ final readonly class SchemaBuilder
      */
     public static function build(PDO $pdo, AssembledSchema $schema): void
     {
+        self::execute($pdo, $schema, true);
+    }
+
+    /**
+     * Executes only structural schema SQL in one transaction. Fixtures remain a
+     * separate concern so structural tooling does not depend on fixture validity.
+     */
+    public static function buildSchema(PDO $pdo, AssembledSchema $schema): void
+    {
+        self::execute($pdo, $schema, false);
+    }
+
+    private static function execute(PDO $pdo, AssembledSchema $schema, bool $withFixtures): void
+    {
         $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         if (!is_string($driver)) {
             throw new LogicException('PDO did not report a driver name');
@@ -45,7 +59,7 @@ final readonly class SchemaBuilder
         }
         try {
             $pdo->exec($schema->schemaSql);
-            if ($schema->fixturesSql !== '') {
+            if ($withFixtures && $schema->fixturesSql !== '') {
                 $pdo->exec($schema->fixturesSql);
             }
             if (!$pdo->commit()) {

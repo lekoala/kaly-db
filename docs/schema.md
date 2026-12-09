@@ -62,7 +62,7 @@ Current rules:
 - Every file is resolved through `realpath`; symlinks escaping the catalog directory are rejected.
 - Assembling the same resolved file twice is an error.
 - `tables` connects logical table names to source files for validation and application metadata. The assembler does not parse SQL, so this is declared provenance, not proof that the file creates that table.
-- Root `metadata` and per-table `metadata` are application-owned extensible objects. kaly-db validates their shape but does not interpret unknown keys.
+- Root `metadata` and per-table `metadata` are application-owned extensible objects. The loader validates their shape but does not interpret unknown keys; experiments must document any meaning they assign locally.
 - JSON duplicate keys are a known limitation of native `json_decode`: the last value wins. Do not treat the loader as a full JSON Schema or JSON lexer. `resources/catalog.schema.json` is provided for editors and external validators.
 
 The JSON Schema file is a documentation/editor contract. Runtime validation is implemented in PHP and only covers properties consumed by kaly-db, so no Composer dependency is added.
@@ -78,7 +78,7 @@ Catalog metadata and formatting of `catalog.json` do not affect fingerprints. Re
 
 ## Direct construction
 
-`SchemaBuilder` is internal. It verifies the PDO driver, requires `PDO::ERRMODE_EXCEPTION`, refuses an already-open transaction and executes schema plus fixtures in one transaction:
+`SchemaBuilder` is internal. It verifies the PDO driver, requires `PDO::ERRMODE_EXCEPTION` and refuses an already-open transaction. `build()` executes schema plus fixtures in one transaction; `buildSchema()` executes only structural SQL for tooling such as generation, so fixture validity remains separate:
 
 ```php
 use Kaly\Db\Schema\CatalogLoader;
@@ -120,7 +120,7 @@ The database name in `KALY_DB_TEST_DSN` must contain `test` unless `KALY_DB_TEST
 
 ## Independent verification
 
-`SchemaInventory` reads native PostgreSQL and SQLite catalogs. It captures tables, columns, defaults, identity/generated markers, constraints, indexes, views and PostgreSQL enum labels. Coverage is intentionally incomplete in this slice: extensions, sequences, triggers, functions, policies and other objects are not yet modeled. It is experimental verification input for direct-vs-migrated comparison and later code generation input; it is not a SQL parser or portable schema abstraction. The first intended generated artifact is the application-owned `Tables` catalog shape validated manually in `examples/typed-blog.php`, before richer rows, input shapes or index-backed methods.
+`SchemaInventory` reads native PostgreSQL and SQLite catalogs. It captures tables, columns, defaults, identity/generated markers, constraints, indexes, views and PostgreSQL enum labels. Coverage is intentionally incomplete in this slice: extensions, sequences, triggers, functions, policies and other objects are not yet modeled. It is experimental verification input for direct-vs-migrated comparison and later code generation input; it is not a SQL parser or portable schema abstraction. The first generated artifact under evaluation is the application-owned `Tables` catalog shape validated manually in `examples/typed-blog.php` and prototyped in `experiments/dx-026`, before richer rows, input shapes or index-backed methods.
 
 An inventory fingerprint only compares the covered objects. It is not exhaustive proof that two schemas are equivalent. A successful migration-tool diff is not sufficient proof either. The comparison scripts also check native inventories and behavior of important constraints:
 
@@ -139,4 +139,4 @@ sqlite3def remains the preferred SQLite migration candidate. PostgreSQL migratio
 
 ## Explicitly deferred
 
-No PHP code generator, generic `QueryPlanGuard`, plugin system, persistent cross-run cache or complete migration CLI. MySQL is accepted in the catalog envelope for format evolution, but direct construction and inventory are not implemented for it in this slice.
+No supported PHP code generator API, generic `QueryPlanGuard`, plugin system, persistent cross-run cache or complete migration CLI. `experiments/dx-026` is only a targeted generation prototype, not a committed public contract. MySQL is accepted in the catalog envelope for format evolution, but direct construction and inventory are not implemented for it in this slice.

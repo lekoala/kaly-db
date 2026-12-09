@@ -67,6 +67,24 @@ return [
             throw new RuntimeException('Cannot inspect SQLite rollback result');
         }
         expect($statement->fetchColumn())->toBe(0);
+
+        $structural = new AssembledSchema(
+            driver: 'sqlite',
+            sources: [],
+            fixtures: [],
+            schemaSql: 'CREATE TABLE structure_only (id INTEGER PRIMARY KEY)',
+            fixturesSql: 'INSERT INTO structure_only (id) VALUES (1); CREATE TABLE broken_fixture (id INTEGER',
+            schemaFingerprint: str_repeat('2', 64),
+            preparedFingerprint: str_repeat('3', 64),
+        );
+        $schemaOnly = new PDO('sqlite::memory:');
+        $schemaOnly->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        SchemaBuilder::buildSchema($schemaOnly, $structural);
+        $statement = $schemaOnly->query('SELECT count(*) FROM structure_only');
+        if ($statement === false) {
+            throw new RuntimeException('Cannot inspect schema-only construction result');
+        }
+        expect($statement->fetchColumn())->toBe(0);
     }),
 
     test('sqlite inventory preserves literals implicit keys and sqlite-prefixed names', static function (): void {
