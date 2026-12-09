@@ -74,6 +74,16 @@ function dropGetOrCreateTable(Database $db, string $tableName): void
     $db->execute("DROP TABLE IF EXISTS $tableName");
 }
 
+function connectAdditionalGetOrCreateDatabase(): Database
+{
+    return Database::connect(
+        getenv('KALY_DB_TEST_DSN') ?: 'sqlite::memory:',
+        getenv('KALY_DB_TEST_USER') ?: null,
+        getenv('KALY_DB_TEST_PASSWORD') ?: null,
+        options: [PDO::ATTR_EMULATE_PREPARES => false],
+    );
+}
+
 function writeGetOrCreateProbeScript(): string
 {
     $scriptPath = tempnam(sys_get_temp_dir(), 'kaly-goc-');
@@ -305,6 +315,135 @@ $tests = [
                     unlink($path);
                 }
             }
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('PostgreSQL 18 insert-or-select fallback keeps an autocommit deletion gap', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql' || getOrCreatePostgreSqlMajor($fixture) >= 19) {
+            skip('PostgreSQL 18 fallback evaluation');
+        }
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_pg18_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        $second = connectAdditionalGetOrCreateDatabase();
+        try {
+            $db->table($tableName)->insert(['tenant_id' => 5, 'name' => 'gap', 'other' => 'gap']);
+            $inserted = $db->fetchOne(
+                "INSERT INTO $tableName (tenant_id, name, other) VALUES (5, 'gap', 'ignored') "
+                . 'ON CONFLICT (tenant_id, name) DO NOTHING RETURNING *',
+            );
+            expect($inserted)->toBe(null);
+
+            // Another connection can delete the row before the fallback's separate read.
+            $second->execute("DELETE FROM $tableName WHERE tenant_id = 5 AND name = 'gap'");
+            expect($db->fetchOne("SELECT * FROM $tableName WHERE tenant_id = 5 AND name = 'gap'"))->toBe(null);
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('SQLite insert-or-select fallback keeps an autocommit deletion gap', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'sqlite') {
+            skip('SQLite fallback evaluation');
+        }
+        $path = tempnam(sys_get_temp_dir(), 'kaly-goc-sqlite-');
+        if (!is_string($path)) {
+            throw new RuntimeException('Could not create the SQLite fallback probe');
+        }
+        unlink($path);
+        $first = Database::connect('sqlite:' . $path);
+        $second = Database::connect('sqlite:' . $path);
+        try {
+            $first->execute('CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)');
+            $first->execute("INSERT INTO tags (name) VALUES ('gap')");
+            $inserted = $first->fetchOne("INSERT INTO tags (name) VALUES ('gap') ON CONFLICT (name) DO NOTHING RETURNING *");
+            expect($inserted)->toBe(null);
+
+            // Another connection can delete the row before the fallback's separate read.
+            $second->execute("DELETE FROM tags WHERE name = 'gap'");
+            expect($first->fetchOne("SELECT * FROM tags WHERE name = 'gap'"))->toBe(null);
+        } finally {
+            unset($first, $second);
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }),
+    test('MySQL duplicate interception cannot identify the violated unique constraint', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'mysql') {
+            skip('MySQL fallback evaluation');
+        }
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_mysql_' . bin2hex(random_bytes(6));
+        $db->execute(
+            "CREATE TABLE $tableName ("
+            . 'id INTEGER PRIMARY KEY, '
+            . 'email VARCHAR(255) NOT NULL UNIQUE, '
+            . 'username VARCHAR(255) NOT NULL UNIQUE'
+            . ')',
+        );
+        try {
+            $table = $db->table($tableName);
+            $table->insert(['id' => 1, 'email' => 'alice@example.com', 'username' => 'alice']);
+            $table->insert(['id' => 2, 'email' => 'bob@example.com', 'username' => 'bob']);
+
+            $error = null;
+            try {
+                $table->insert(['id' => 3, 'email' => 'alice@example.com', 'username' => 'bob']);
+            } catch (PDOException $exception) {
+                $error = $exception;
+            }
+            expect($error instanceof PDOException)->toBe(true);
+            expect($error?->errorInfo[1] ?? null)->toBe(1062);
+
+            // The naive fallback would now find Alice and hide the username conflict with Bob.
+            expect($table->fetchOneBy(['email' => 'alice@example.com'])['username'] ?? null)->toBe('alice');
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('MySQL repeatable-read hides a concurrently inserted duplicate from the fallback read', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        if ($fixture->driver !== 'mysql') {
+            skip('MySQL isolation fallback evaluation');
+        }
+        $db = $fixture->db;
+        $second = connectAdditionalGetOrCreateDatabase();
+        $tableName = 'kaly_goc_iso_' . bin2hex(random_bytes(6));
+        $db->execute(
+            "CREATE TABLE $tableName ("
+            . 'id INTEGER PRIMARY KEY, '
+            . 'email VARCHAR(255) NOT NULL UNIQUE, '
+            . 'username VARCHAR(255) NOT NULL UNIQUE'
+            . ')',
+        );
+        try {
+            foreach (['REPEATABLE READ' => false, 'READ COMMITTED' => true] as $isolation => $expectedVisible) {
+                $email = str_replace(' ', '-', strtolower($isolation)) . '@example.com';
+                $db->execute("SET TRANSACTION ISOLATION LEVEL $isolation");
+                $db->pdo()->beginTransaction();
+                try {
+                    // Establish the snapshot before the other connection commits the row.
+                    expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName"))->toBe(0);
+                    $second->table($tableName)->insert(['id' => 10, 'email' => $email, 'username' => $isolation]);
+
+                    $error = null;
+                    try {
+                        $db->table($tableName)->insert(['id' => 11, 'email' => $email, 'username' => 'fallback']);
+                    } catch (PDOException $exception) {
+                        $error = $exception;
+                    }
+                    expect($error instanceof PDOException)->toBe(true);
+                    expect($error?->errorInfo[1] ?? null)->toBe(1062);
+                    expect($db->table($tableName)->fetchOneBy(['email' => $email]) !== null)->toBe($expectedVisible);
+                } finally {
+                    if ($db->pdo()->inTransaction()) {
+                        $db->pdo()->rollBack();
+                    }
+                    $second->execute("DELETE FROM $tableName");
+                }
+            }
+        } finally {
             dropGetOrCreateTable($db, $tableName);
         }
     }),
