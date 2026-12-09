@@ -10,3 +10,5 @@ for assertions in 1 -1; do
     echo "== zend.assertions=$assertions: MySQL"
     KALY_DB_TEST_DSN='mysql:host=mysql;dbname=kaly_test;charset=utf8mb4' php -d zend.assertions=$assertions vendor/bin/kaly-tests
 done
+echo "== typed blog example: SQLite"
+php examples/typed-blog.php

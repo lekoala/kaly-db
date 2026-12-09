@@ -52,7 +52,7 @@ Every method takes the SQL and an array of parameters: either a positional list 
 | `perform($sql, $params)` | The executed `PDOStatement`, for anything else |
 | `transactional($callback)` | The callback's result, after commit |
 | `lastInsertId($name)` | PDO's value, unconverted (`string` or `false`) |
-| `table($name)` | A `Table` for simple CRUD |
+| `table($name, map: ...)` | A `Table` for simple CRUD, with optional row mapping |
 | `pdo()` | The native PDO handle |
 
 Rows are associative arrays with the values PDO returns; nothing is cast behind your back. To get objects, pass any callable as `map`:
@@ -92,6 +92,7 @@ $users = $db->table('users');
 $users->insert(['id' => 7, 'email' => $email]);
 $users->insertMany([$row1, $row2]);
 $users->fetchOneBy(['id' => 7]);
+$users->fetchAll(orderBy: ['id' => 'ASC']);
 $users->fetchBy(['active' => true], orderBy: ['id' => 'ASC'], limit: 50, offset: 100);
 $users->update(['email' => $email], ['id' => 7]);
 $users->delete(['id' => 7]);
@@ -100,7 +101,7 @@ $users->exists(['email' => $email]);
 $users->count(['active' => true]);
 ```
 
-Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or upserts, write the SQL.
+Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or upserts, write the SQL. Empty read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
 
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
 
@@ -117,6 +118,74 @@ $posts->update(['views' => Sql::expr('views + ?', [1])], ['id' => 1]);
 ```
 
 **Identifiers.** Table and column names must start with a letter or underscore and then use only letters, digits and underscores (`schema.table` allowed). They are quoted for the driver. Invalid names are rejected, never "cleaned". Quoting is not authorization: if a user picks a column or sort order, check it against your own allowlist first. `Sql::expr()` is for developer-written SQL only.
+
+## Typed tables and table catalogs
+
+There are two supported levels of access. Generic, schema-independent access returns native PDO rows:
+
+```php
+$rows = $db->table('posts')->fetchBy(); // list<array<string,mixed>>
+```
+
+A table can also carry one explicit row mapper. The mapper is any callable with the same semantics as `Database::fetchAll(..., map: ...)`; a static `fromRow()` method is only an application convention:
+
+```php
+$posts = $db->table('posts', map: PostRow::fromRow(...)); // Table<PostRow>
+
+$rows = $posts->fetchBy();                    // list<PostRow>
+$post = $posts->fetchOneBy(['id' => 42]);      // ?PostRow
+```
+
+Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
+
+For an application schema, write a small ordinary PHP catalog yourself. It is not a runtime registry, base class or framework integration:
+
+```php
+use Kaly\Db\Database;
+use Kaly\Db\Table;
+
+final readonly class Tables
+{
+    public function __construct(
+        private Database $db,
+    ) {}
+
+    /** @return Table<PostRow> */
+    public function posts(): Table
+    {
+        return $this->db->table('posts', map: PostRow::fromRow(...));
+    }
+}
+
+final readonly class PostsRepository
+{
+    public function __construct(
+        private Tables $tables,
+    ) {}
+
+    /** @return list<PostRow> */
+    public function findPublished(): array
+    {
+        return $this->tables->posts()->fetchBy(
+            ['status' => PostStatus::Published], // backed enums bind their backing value
+            ['published_at' => 'DESC'],
+        );
+    }
+}
+```
+
+The catalog documents available tables, centralizes SQL names and mappers, propagates generic types to IDEs and static analysis, and is a natural constructor-injected dependency. Ordering and business filtering stay in repositories. Because `Database::transactional()` invokes its callback with the same pinned `Database` instance, a catalog built from that instance remains usable inside the transaction alongside native SQL:
+
+```php
+$tables = new Tables($db);
+
+$db->transactional(function (Database $tx) use ($tables, $slug): void {
+    $post = $tables->posts()->fetchOneBy(['slug' => $slug]);
+    $tx->execute('INSERT INTO audit_log (event) VALUES (?)', ['post.read']);
+});
+```
+
+The generated-code shape is demonstrated manually in [examples/typed-blog.php](examples/typed-blog.php), including readonly rows, a backed enum, strict mapper decoding and a repository. That file is also the minimal probe for manual Intelephense verification: no consumer-side `@var` annotations are needed to type `$published` or repository results. The catalog is the PHP representation of the schema, not an ORM.
 
 ## Parameters
 

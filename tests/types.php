@@ -28,6 +28,19 @@ final readonly class Post
 
 final readonly class Other {}
 
+final readonly class PostTables
+{
+    public function __construct(
+        private Database $db,
+    ) {}
+
+    /** @return Table<Post> */
+    public function posts(): Table
+    {
+        return $this->db->table('posts', map: Post::fromRow(...));
+    }
+}
+
 /** @return array<string,mixed>|null */
 function rawOne(Database $db): ?array
 {
@@ -74,10 +87,65 @@ function transactionResult(Database $db): int
     return $db->transactional(static fn(Database $tx): int => $tx->execute('DELETE FROM posts WHERE id = ?', [1]));
 }
 
-/** @return array<string,mixed>|null */
+/**
+ * @param Table<array<string,mixed>> $posts
+ * @return array<string,mixed>|null
+ */
 function tableOne(Table $posts): ?array
 {
     return $posts->fetchOneBy(['id' => 1]);
+}
+
+/** @return Table<array<string,mixed>> */
+function unmappedTable(Database $db): Table
+{
+    return $db->table('posts');
+}
+
+/** @return Table<Post> */
+function mappedTable(Database $db): Table
+{
+    return $db->table('posts', map: Post::fromRow(...));
+}
+
+/** @return list<array<string,mixed>> */
+function unmappedTableRows(Database $db): array
+{
+    return $db->table('posts')->fetchBy();
+}
+
+/** @return list<Post> */
+function mappedTableRows(Database $db): array
+{
+    return $db->table('posts', map: Post::fromRow(...))->fetchBy();
+}
+
+function mappedTableOne(Database $db): ?Post
+{
+    return $db->table('posts', map: Post::fromRow(...))->fetchOneBy(['id' => 42]);
+}
+
+/** @return Table<Post> */
+function catalogTable(PostTables $tables): Table
+{
+    return $tables->posts();
+}
+
+/** @return list<Post> */
+function catalogRows(PostTables $tables): array
+{
+    return $tables->posts()->fetchBy();
+}
+
+/** @return list<Post> */
+function catalogAllRows(PostTables $tables): array
+{
+    return $tables->posts()->fetchAll();
+}
+
+function catalogOne(PostTables $tables): ?Post
+{
+    return $tables->posts()->fetchOneBy(['id' => 42]);
 }
 
 function lastId(Database $db): string|false
@@ -90,6 +158,13 @@ function wrongMappedType(Database $db): ?Other
 {
     // @mago-expect analysis:invalid-return-statement
     return $db->fetchOne('SELECT id FROM posts', map: Post::fromRow(...));
+}
+
+/** Negative case: the table-mapped type must not widen to an unrelated class. */
+function wrongMappedTableType(Database $db): ?Other
+{
+    // @mago-expect analysis:invalid-return-statement
+    return $db->table('posts', map: Post::fromRow(...))->fetchOneBy(['id' => 42]);
 }
 
 /** Negative case: whole-table writes through Table are rejected statically. */

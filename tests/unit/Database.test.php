@@ -189,6 +189,21 @@ return [
         expect($calls)->toBe(0);
     }),
 
+    test('table construction with a mapper neither connects nor maps', static function (): void {
+        $connections = 0;
+        $mapped = 0;
+        $db = new Database(static function () use (&$connections): PDO {
+            ++$connections;
+            throw new RuntimeException('not connected');
+        });
+        $db->table('posts', map: static function (array $row) use (&$mapped): array {
+            ++$mapped;
+            return $row;
+        });
+        expect($connections)->toBe(0);
+        expect($mapped)->toBe(0);
+    }),
+
     test('named and positional binding use PDO types', static function (): void {
         $pdo = new RecordingPdo();
         $db = new Database($pdo);

@@ -4,6 +4,10 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+- `Table` is generic over its read row type and accepts an explicit table-level mapper through `Database::table(..., map: ...)`; unmapped tables still return associative PDO rows and writes remain array-based.
+- Breaking: `Table::fetchOneBy()` now has native return type `mixed` because a mapper can return any row representation; the precise type is carried by `Table<T>`.
+- `Table::fetchAll()` makes whole-table reads explicit, and empty read criteria no longer generate an artificial `WHERE 1 = 1` clause.
+- `examples/typed-blog.php` demonstrates the application-owned typed `Tables` catalog pattern with readonly rows, a backed enum and strict row decoding.
 - `Table::truncate()` explicitly removes every row using the driver's native operation, with MySQL rejected inside an active transaction to avoid an implicit commit.
 - Experimental internal SQL-first schema tooling: versioned JSON catalogs and JSON Schema, strict loading, deterministic assembly, schema/prepared fingerprints, direct disposable SQLite/PostgreSQL construction and native catalog inventory.
 - Executable blog-schema examples and kaly-tests resources for lazy worker rebuilds, SQLite file-copy isolation and PostgreSQL worker databases/template clones.

@@ -29,6 +29,13 @@ return [
         expect(static fn() => $sql->select('posts', [], [], null, 2))->toThrow(InvalidArgumentException::class);
         expect(static fn() => $sql->select('posts', [], [], -1, 0))->toThrow(InvalidArgumentException::class);
     }),
+    test('empty read criteria omit the where clause', static function (): void {
+        $sql = new CrudSql(new Identifier('sqlite'));
+        expect($sql->select('posts', [], [], null, 0)->sql)->toBe('SELECT * FROM "posts"');
+        expect($sql->select('posts', [], ['id' => 'ASC'], 10, 0)->sql)->toBe('SELECT * FROM "posts" ORDER BY "id" ASC LIMIT ?');
+        expect($sql->count('posts', [])->sql)->toBe('SELECT COUNT(*) FROM "posts"');
+        expect($sql->exists('posts', [])->sql)->toBe('SELECT 1 FROM "posts" LIMIT 1');
+    }),
     test('mutations reject empty criteria and preserve expression parameter order', static function (): void {
         $sql = new CrudSql(new Identifier('sqlite'));
         $q = $sql->update('posts', ['views' => Sql::expr('views + ?', [2]), 'title' => 'new'], ['id' => 1, 'published_at' => null]);

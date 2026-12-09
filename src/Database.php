@@ -420,9 +420,18 @@ final class Database
         }
     }
 
-    public function table(string $name): Table
+    /**
+     * Simple CRUD on a table. With `map`, every row read through the table uses that explicit mapper.
+     * @template T
+     * @param (callable(array<string,mixed>):T)|null $map
+     * @return ($map is null ? Table<array<string,mixed>> : Table<T>)
+     */
+    public function table(string $name, ?callable $map = null): Table
     {
-        return new Table($this, $name);
+        if ($map === null) {
+            return new Table($this, $name);
+        }
+        return new Table($this, $name, $map);
     }
 
     /**
