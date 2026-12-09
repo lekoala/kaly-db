@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Kaly\Db\DateTimeEncoder;
 use Kaly\Db\Row;
 
 use function Kaly\Tests\expect;
@@ -52,6 +53,22 @@ return [
         expect($row->value('null'))->toBe(null);
     }),
 
+    test('integer strings use canonical round-trips including PHP integer bounds', static function (): void {
+        $row = new Row([
+            'min' => (string) PHP_INT_MIN,
+            'max' => (string) PHP_INT_MAX,
+            'below_min' => '-9223372036854775809',
+            'above_max' => '9223372036854775808',
+            'plus' => '+42',
+        ]);
+
+        expect($row->int('min'))->toBe(PHP_INT_MIN);
+        expect($row->int('max'))->toBe(PHP_INT_MAX);
+        expect(static fn() => $row->int('below_min'))->toThrow(UnexpectedValueException::class);
+        expect(static fn() => $row->int('above_max'))->toThrow(UnexpectedValueException::class);
+        expect(static fn() => $row->int('plus'))->toThrow(UnexpectedValueException::class);
+    }),
+
     test('missing, null and invalid values remain distinct and column-aware', static function (): void {
         $row = new Row([
             'null' => null,
@@ -80,6 +97,9 @@ return [
             'decimal_scientific' => '1e2',
             'decimal_trailing_dot' => '1.',
             'float_infinite' => '1e999',
+            'float_underflow' => '1e-999',
+            'negative_float_underflow' => '-1e-999',
+            'zero_float_exponent' => '0e-999',
             'float_text' => 'abc',
         ]);
 
@@ -88,6 +108,10 @@ return [
         expect(static fn() => $row->decimal('decimal_scientific'))->toThrow(UnexpectedValueException::class);
         expect(static fn() => $row->decimal('decimal_trailing_dot'))->toThrow(UnexpectedValueException::class);
         expect(static fn() => $row->float('float_infinite'))->toThrow(UnexpectedValueException::class);
+        expect(static fn() => $row->float('float_underflow'))
+            ->toThrow(UnexpectedValueException::class, 'Float underflow in column "float_underflow"');
+        expect(static fn() => $row->float('negative_float_underflow'))->toThrow(UnexpectedValueException::class, 'Float underflow');
+        expect($row->float('zero_float_exponent'))->toBe(0.0);
         expect(static fn() => $row->floatOrNull('float_text'))->toThrow(UnexpectedValueException::class);
         expect(static fn() => $row->decimalOrNull('decimal_float'))->toThrow(UnexpectedValueException::class);
     }),
@@ -100,6 +124,8 @@ return [
             'empty_list' => '[]',
             'invalid_json' => '{broken',
             'numeric_key' => '{"1":"numeric"}',
+            'big_integer' => '{"value":9223372036854775808}',
+            'small_integer' => '{"value":42}',
         ]);
 
         expect($row->jsonMap('map'))->toBe(['featured' => true, 'labels' => ['a']]);
@@ -112,6 +138,8 @@ return [
             ->toThrow(UnexpectedValueException::class, 'Invalid JSON in column "invalid_json"');
         expect(static fn() => $row->jsonMap('numeric_key'))
             ->toThrow(UnexpectedValueException::class, 'Expected string keys in JSON object column "numeric_key"');
+        expect($row->jsonMap('big_integer'))->toBe(['value' => '9223372036854775808']);
+        expect($row->jsonMap('small_integer'))->toBe(['value' => 42]);
     }),
 
     test('dateTime requires an explicit offset and preserves microseconds', static function (): void {
@@ -119,6 +147,10 @@ return [
             'microseconds' => '2026-01-02 03:04:05.123456+00:00',
             'postgres_offset' => '2026-01-02 03:04:05+00',
             'offset_minutes' => '2026-01-02 03:04:05+05:30',
+            'compact_offset' => '2026-01-02 03:04:05+0530',
+            'max_offset' => '2026-01-02 03:04:05+15:59',
+            'offset_hour_overflow' => '2026-01-02 03:04:05+16:00',
+            'offset_minute_overflow' => '2026-01-02 03:04:05+00:60',
             'utc_z' => '2026-01-02 03:04:05Z',
             'naive' => '2026-01-02 03:04:05',
             'too_precise' => '2026-01-02 03:04:05.1234567+00:00',
@@ -128,10 +160,24 @@ return [
         expect($row->dateTime('microseconds')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.123456+00:00');
         expect($row->dateTime('postgres_offset')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.000000+00:00');
         expect($row->dateTime('offset_minutes')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.000000+05:30');
+        expect($row->dateTime('compact_offset')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.000000+05:30');
+        expect($row->dateTime('max_offset')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.000000+15:59');
+        expect(static fn() => $row->dateTime('offset_hour_overflow'))->toThrow(UnexpectedValueException::class);
+        expect(static fn() => $row->dateTime('offset_minute_overflow'))->toThrow(UnexpectedValueException::class);
         expect($row->dateTime('utc_z')->format('Y-m-d H:i:s.uP'))->toBe('2026-01-02 03:04:05.000000+00:00');
         expect(static fn() => $row->dateTime('naive'))->toThrow(UnexpectedValueException::class, 'explicit timezone');
         expect(static fn() => $row->dateTime('too_precise'))->toThrow(UnexpectedValueException::class);
         expect(static fn() => $row->dateTime('invalid_date'))->toThrow(UnexpectedValueException::class);
+    }),
+
+    test('dateTime round-trips the default DateTimeEncoder representation', static function (): void {
+        $instant = new DateTimeImmutable('2026-01-02 03:04:05.123456+05:30');
+        $encoded = new DateTimeEncoder()->encode($instant)?->value;
+        expect($encoded)->toBe('2026-01-01 21:34:05.123456+00:00');
+
+        $decoded = new Row(['encoded' => $encoded])->dateTime('encoded');
+        expect($decoded->format('Y-m-d H:i:s.uP'))->toBe($encoded);
+        expect($decoded->getTimestamp())->toBe($instant->getTimestamp());
     }),
 
     test('backed enums decode through their strict backing representation', static function (): void {

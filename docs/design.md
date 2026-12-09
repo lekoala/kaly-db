@@ -30,7 +30,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
-| Time | Supplied by the application; date encoding is opt-in. `Row::dateTime()` requires explicit offsets and preserves up to microseconds rather than inventing a timezone or truncating precision |
+| Time | Supplied by the application; date encoding is opt-in. `Row::dateTime()` requires explicit offsets bounded to ±15:59 and preserves up to microseconds rather than inventing a timezone or truncating precision |
 | Row decoding | Explicit per-column contract in mappers; nullable accessors accept only SQL NULL, never conversion failure; no global output normalization |
 | Observation | Statement execution only after connection resolution; one event per `executeScript()`/`executeFile()` script; best effort; no parameter values |
 | Dependencies | PHP 8.4+ and PDO only |

@@ -17,6 +17,7 @@ use UnexpectedValueException;
 final readonly class Row
 {
     private const string DATETIME_PATTERN = '/\A(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}(?::?\d{2})?)\z/';
+    private const string FLOAT_PATTERN = '/\A[+-]?((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))(?:[eE][+-]?[0-9]+)?\z/';
 
     /** @param array<string,mixed> $values */
     public function __construct(
@@ -122,6 +123,7 @@ final readonly class Row
      * SQL date-time text with an explicit numeric offset or Z.
      * Naive database timestamps are rejected instead of receiving an invented timezone.
      * Up to six fractional digits are preserved; longer input is invalid rather than truncated.
+     * Numeric offsets outside ±15:59 are rejected.
      */
     public function dateTime(string $column): DateTimeImmutable
     {
@@ -170,8 +172,11 @@ final readonly class Row
         if (is_int($value)) {
             return $value;
         }
-        if (is_string($value) && preg_match('/\A-?(?:0|[1-9][0-9]*)\z/', $value) === 1 && (string) (int) $value === $value) {
-            return (int) $value;
+        if (is_string($value)) {
+            $int = (int) $value;
+            if ((string) $int === $value) {
+                return $int;
+            }
         }
         throw self::invalid('integer', $column, $value);
     }
@@ -206,9 +211,13 @@ final readonly class Row
         if (is_float($value) && is_finite($value)) {
             return $value;
         }
-        if (is_string($value) && preg_match('/\A[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\z/', $value) === 1) {
-            $float = filter_var($value, FILTER_VALIDATE_FLOAT);
-            if (is_float($float) && is_finite($float)) {
+        $parts = [];
+        if (is_string($value) && preg_match(self::FLOAT_PATTERN, $value, $parts) === 1 && is_numeric($value)) {
+            $float = (float) $value;
+            if (is_finite($float)) {
+                if ($float === 0.0 && preg_match('/[1-9]/', $parts[1]) === 1) {
+                    throw new UnexpectedValueException('Float underflow in column "' . $column . '"');
+                }
                 return $float;
             }
         }
@@ -261,7 +270,7 @@ final readonly class Row
     private static function decodeJson(string $json, string $column): mixed
     {
         try {
-            return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            return json_decode($json, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException $error) {
             throw new UnexpectedValueException('Invalid JSON in column "' . $column . '"', 0, $error);
         }
@@ -318,7 +327,7 @@ final readonly class Row
             $hours = substr($body, 0, 2);
             $minutes = substr($body, 2, 2);
         }
-        if ((int) $minutes > 59) {
+        if ((int) $hours > 15 || (int) $minutes > 59) {
             return null;
         }
         return $sign . $hours . ':' . $minutes;
@@ -345,10 +354,11 @@ final readonly class Row
             throw new InvalidArgumentException('Enum class must be a backed enum: ' . $enum);
         }
         $backing = is_int($first->value) ? self::intValue($value, $column) : self::stringValue($value, $column);
-        foreach ($cases as $case) {
-            if ($case->value === $backing) {
-                return $case;
-            }
+        // The enum class is concrete after enum_exists(); Mago cannot narrow class-string away from interfaces.
+        // @mago-expect analysis:possibly-static-access-on-interface
+        $case = $enum::tryFrom($backing);
+        if ($case instanceof BackedEnum) {
+            return $case;
         }
         throw new UnexpectedValueException('Unexpected backing value in column "' . $column . '" for enum "' . $enum . '"');
     }
