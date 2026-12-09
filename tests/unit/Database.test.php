@@ -320,6 +320,58 @@ return [
         expect(count($events))->toBe(2);
         expect($events[1]->error instanceof PDOException)->toBe(true);
     }),
+    test('executeFile reads the file and runs its contents like executeScript, with one event', static function (): void {
+        $pdo = new RecordingPdo();
+        $events = [];
+        $db = new Database($pdo, observer: static function (QueryEvent $event) use (&$events): void {
+            $events[] = $event;
+        });
+        $script = 'CREATE TABLE posts (id INTEGER); INSERT INTO posts (id) VALUES (1)';
+        $path = tempnam(sys_get_temp_dir(), 'kaly-db-');
+        if (!is_string($path)) {
+            throw new RuntimeException('Could not create a temporary file');
+        }
+        file_put_contents($path, $script);
+        try {
+            $db->executeFile($path);
+        } finally {
+            unlink($path);
+        }
+        expect($pdo->scripts)->toBe([$script]);
+        expect(count($events))->toBe(1);
+        expect($events[0]->sql)->toBe($script);
+        expect($events[0]->error)->toBe(null);
+    }),
+    test('executeFile rejects a missing file or directory before connecting or observing', static function (): void {
+        $calls = 0;
+        $events = 0;
+        $db = new Database(static function () use (&$calls): PDO {
+            ++$calls;
+            return new RecordingPdo();
+        }, observer: static function (QueryEvent $event) use (&$events): void {
+            ++$events;
+        });
+        $missing = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'kaly-db-missing-' . bin2hex(random_bytes(6)) . '.sql';
+        expect(static fn() => $db->executeFile($missing))->toThrow(RuntimeException::class);
+        expect(static fn() => $db->executeFile(sys_get_temp_dir()))->toThrow(RuntimeException::class);
+        expect($calls)->toBe(0);
+        expect($events)->toBe(0);
+    }),
+    test('executeScript never treats its argument as a file path', static function (): void {
+        $pdo = new RecordingPdo();
+        $db = new Database($pdo);
+        $path = tempnam(sys_get_temp_dir(), 'kaly-db-');
+        if (!is_string($path)) {
+            throw new RuntimeException('Could not create a temporary file');
+        }
+        file_put_contents($path, 'CREATE TABLE posts (id INTEGER)');
+        try {
+            $db->executeScript($path);
+        } finally {
+            unlink($path);
+        }
+        expect($pdo->scripts)->toBe([$path]);
+    }),
     test('iteration closes cursor when generator is destroyed', static function (): void {
         $pdo = new RecordingPdo();
         $db = new Database($pdo);

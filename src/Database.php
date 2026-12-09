@@ -126,6 +126,7 @@ final class Database
 
     /**
      * Run a trusted native SQL script: several statements, no bound parameters.
+     * Takes SQL text, never a file path: use executeFile() to run a file.
      * Result rows are discarded. Statements run in order through the driver and stop at the first error.
      * Whether earlier effects persist after an error is driver-dependent.
      * Not wrapped in a transaction: compose with transactional() when the script must be atomic.
@@ -148,6 +149,26 @@ final class Database
         } finally {
             $this->observe($sql, $started, $error);
         }
+    }
+
+    /**
+     * Read a trusted SQL file and run it exactly like executeScript() on its contents.
+     * The path is passed to the filesystem as given (absolute, or relative to the current
+     * working directory); there is no base directory, sandbox or path allowlist, so only
+     * ever pass developer-controlled paths. A missing or unreadable file fails with
+     * RuntimeException before any connection is resolved and emits no observer event.
+     * @throws RuntimeException When $path is not a readable file.
+     */
+    public function executeFile(string $path): void
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            throw new RuntimeException('SQL file is not a readable file: ' . $path);
+        }
+        $sql = @file_get_contents($path);
+        if ($sql === false) {
+            throw new RuntimeException('Cannot read SQL file: ' . $path);
+        }
+        $this->executeScript($sql);
     }
 
     /**

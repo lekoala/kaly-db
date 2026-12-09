@@ -23,13 +23,14 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Missing row | `fetchOne` returns `null`; `fetchValue` throws |
 | Cardinality | "First row" is not a uniqueness check; rely on database constraints |
 | Binding | One explicit path; no SQL parsing, no automatic array expansion |
+| Script files | `executeScript()` takes SQL text only, with no path detection; `executeFile()` reads a trusted developer-controlled path as given (no base directory or sandbox) and delegates to it; missing/unreadable fails before connecting. File loading only, no migration bookkeeping |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
 | Criteria | Equality, `AND`, `IS NULL` only; empty read criteria mean all rows; no fragments in `WHERE` helpers |
 | Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in |
-| Observation | Statement execution only after connection resolution; one event per `executeScript()` script; best effort; no parameter values |
+| Observation | Statement execution only after connection resolution; one event per `executeScript()`/`executeFile()` script; best effort; no parameter values |
 | Dependencies | PHP 8.4+ and PDO only |
 
 `PDO::ATTR_ERRMODE` must be `PDO::ERRMODE_EXCEPTION`. Driver configuration (emulated prepares, encoding, session timezone, foreign keys, timeouts) belongs to the application. Return types, affected-row counts, isolation and error codes are not unified across engines: for example, MySQL may report changed rather than matched rows, so do not infer existence from a no-op update count. Identifier quoting is not an authorization check.

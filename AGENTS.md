@@ -39,7 +39,7 @@ Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` b
 
 1. Strict scalar/missing-row semantics: comfortable in practice? No second scalar method without a real use case.
 2. Dynamic filters: if needed, prefer a tiny `Sql::and/or/in` layer with explicit grouping and a false predicate for empty IN; no placeholder rewriting or implicit array expansion.
-3. SQL files: start with app-local `file_get_contents`; no public `Queries` API before naming/path-safety needs are known.
+3. SQL files: decided — `Database::executeFile()` reads a trusted developer-controlled path as given and delegates to `executeScript()`; `executeScript()` stays SQL-text-only with no path detection. No `Queries` API, base-directory sandbox or migration bookkeeping.
 4. Mapping: application or generated static mapping over a runtime hydrator.
 5. Lazy entry points: keep both `Closure(): PDO` and `connect()` only if consumers need both. kaly-tasks' current closure may resolve on each statement, unlike the cached factory, so do not substitute blindly; prove transaction-sharing and reservation semantics on all three engines first.
 6. `encoders` naming and a possible date shortcut.

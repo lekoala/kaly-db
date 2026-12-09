@@ -49,6 +49,7 @@ Every method takes the SQL and an array of parameters: either a positional list 
 | `iterate($sql, $params, map: ...)` | Generator; the query runs immediately, rows are fetched as you consume |
 | `execute($sql, $params)` | Affected row count for exactly one statement |
 | `executeScript($sql)` | Nothing; runs a trusted multi-statement script without bound parameters |
+| `executeFile($path)` | Nothing; reads a trusted SQL file and runs it like `executeScript()` |
 | `perform($sql, $params)` | The executed `PDOStatement`, for anything else |
 | `transactional($callback)` | The callback's result, after commit |
 | `lastInsertId($name)` | PDO's value, unconverted (`string` or `false`) |
@@ -68,7 +69,8 @@ A few precise semantics worth knowing:
 - `fetchValue()` keeps SQL `NULL` and `false` distinct from "no row".
 - `iterate()` surfaces SQL errors at the call site. Consume or discard the generator before running other queries on the same connection.
 - `execute()` is for exactly one statement. Trailing statements are driver-dependent: SQLite ignores them, PostgreSQL rejects them. Use `executeScript()` for schema or fixture scripts.
-- `executeScript()` passes trusted SQL to the driver through `PDO::exec()`; on MySQL it uses `PDO::query()` and drains driver rowsets because `exec()` would otherwise leave them pending. Script result rows are discarded. Statements run in order and stop at the first error. Do not rely on partial effects after an error: PostgreSQL rolls back a failed simple multi-statement exec as one implicit transaction, while SQLite and MySQL may keep earlier writes. kaly-db does not wrap the script in a transaction; compose it with `transactional()` when the script must be atomic. It takes SQL, not a file path, and must never be built from user input.
+- `executeScript()` passes trusted SQL to the driver through `PDO::exec()`; on MySQL it uses `PDO::query()` and drains driver rowsets because `exec()` would otherwise leave them pending. Script result rows are discarded. Statements run in order and stop at the first error. Do not rely on partial effects after an error: PostgreSQL rolls back a failed simple multi-statement exec as one implicit transaction, while SQLite and MySQL may keep earlier writes. kaly-db does not wrap the script in a transaction; compose it with `transactional()` when the script must be atomic. It takes SQL text, never a file path, and performs no detection: passing a path runs that path as SQL. It must never be built from user input.
+- `executeFile($path)` reads a trusted SQL file and runs its contents exactly like `executeScript()`, including inside `transactional()`. The path is used as given (absolute, or relative to the current working directory): there is no base directory, sandbox or allowlist, so only pass developer-controlled paths, never user input. A missing or unreadable file throws `RuntimeException` before any connection is resolved. This is file loading only, not a migration system: ordering, naming and bookkeeping stay in your application.
 - `lastInsertId()` is driver-specific. On PostgreSQL, prefer `INSERT ... RETURNING id` with `fetchValue()`.
 
 ### Large results
@@ -263,7 +265,7 @@ $db = Database::connect($dsn, observer: static function (QueryEvent $event): voi
 });
 ```
 
-One event per executed prepared statement. `executeScript()` emits one event for the whole script because kaly-db does not split SQL. Durations measure statement/script preparation, binding and execution after the lazy connection has been resolved; connection failures themselves emit no event. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
+One event per executed prepared statement. `executeScript()` and `executeFile()` emit one event for the whole script (the file contents, for `executeFile()`) because kaly-db does not split SQL. Durations measure statement/script preparation, binding and execution after the lazy connection has been resolved; connection failures, and `executeFile()` failures to read the file, themselves emit no event. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
 
 ## Experimental schema catalogs
 

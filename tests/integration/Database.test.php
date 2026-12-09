@@ -289,6 +289,45 @@ $tests = [
             ->toThrow(PDOException::class);
         expect((int) $db->fetchValue($countSql))->toBe(0);
     }),
+    test('executeFile runs several statements from a trusted file and composes with transactional', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        $db = $fixture->db;
+        $tableName = $fixture->tableName;
+        $path = tempnam(sys_get_temp_dir(), 'kaly-db-');
+        if (!is_string($path)) {
+            throw new RuntimeException('Could not create a temporary file');
+        }
+        file_put_contents(
+            $path,
+            "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (83, 'file', TRUE, 0, NULL);"
+            . "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (84, 'file', TRUE, 0, NULL)",
+        );
+        try {
+            $db->executeFile($path);
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName WHERE id IN (83, 84)"))->toBe(2);
+        } finally {
+            unlink($path);
+            $db->execute("DELETE FROM $tableName WHERE id IN (83, 84)");
+        }
+        expect(static fn() => $db->executeFile($path))->toThrow(RuntimeException::class);
+        file_put_contents(
+            $path,
+            "INSERT INTO $tableName (id, title, active, views, published_at) VALUES (83, 'file', TRUE, 0, NULL);"
+            . 'INSERT INTO kaly_db_missing_file_table (id) VALUES (1)',
+        );
+        try {
+            expect(static fn() => $db->transactional(static function (Database $tx) use ($path): void {
+                $tx->executeFile($path);
+            }))
+                ->toThrow(PDOException::class);
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName WHERE id = 83"))->toBe(0);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }),
     test('lastInsertId returns the driver string', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $driver = $fixture->driver;
