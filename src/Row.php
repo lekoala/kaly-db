@@ -36,83 +36,119 @@ final readonly class Row
         return $this->values[$column];
     }
 
+    /** Native integer or canonical integer string. */
     public function int(string $column): int
     {
         return self::intValue($this->nonNull($column), $column);
     }
 
+    /** Native integer, canonical integer string or NULL. */
     public function intOrNull(string $column): ?int
     {
         $value = $this->value($column);
         return $value === null ? null : self::intValue($value, $column);
     }
 
+    /** String only, without implicit scalar conversion. */
     public function string(string $column): string
     {
         return self::stringValue($this->nonNull($column), $column);
     }
 
+    /** String or NULL, without implicit scalar conversion. */
     public function stringOrNull(string $column): ?string
     {
         $value = $this->value($column);
         return $value === null ? null : self::stringValue($value, $column);
     }
 
+    /** Boolean, 0, 1, '0', '1', 't' or 'f'. */
     public function bool(string $column): bool
     {
         return self::boolValue($this->nonNull($column), $column);
     }
 
+    /** Boolean, 0, 1, '0', '1', 't', 'f' or NULL. */
     public function boolOrNull(string $column): ?bool
     {
         $value = $this->value($column);
         return $value === null ? null : self::boolValue($value, $column);
     }
 
+    /**
+     * Finite numeric value or numeric string.
+     * Nonzero text that underflows to zero is rejected.
+     */
     public function float(string $column): float
     {
         return self::floatValue($this->nonNull($column), $column);
     }
 
+    /**
+     * Finite numeric value, numeric string or NULL.
+     * Nonzero text that underflows to zero is rejected.
+     */
     public function floatOrNull(string $column): ?float
     {
         $value = $this->value($column);
         return $value === null ? null : self::floatValue($value, $column);
     }
 
-    /** Exact decimal text. The textual representation is preserved; approximate floats are rejected. */
+    /**
+     * Exact decimal text, without float conversion.
+     * The textual representation is preserved; approximate floats are rejected.
+     */
     public function decimal(string $column): string
     {
         return self::decimalValue($this->nonNull($column), $column);
     }
 
-    /** Exact decimal text, or NULL. The textual representation is preserved; approximate floats are rejected. */
+    /**
+     * Exact decimal text or NULL, without float conversion.
+     * The textual representation is preserved; approximate floats are rejected.
+     */
     public function decimalOrNull(string $column): ?string
     {
         $value = $this->value($column);
         return $value === null ? null : self::decimalValue($value, $column);
     }
 
-    /** @return array<string,mixed> */
+    /**
+     * Decode a JSON object ({...}) as an associative array.
+     *
+     * @return array<string,mixed>
+     */
     public function jsonMap(string $column): array
     {
         return self::jsonMapValue($this->string($column), $column);
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * Decode a JSON object ({...}) as an associative array, or return NULL.
+     *
+     * @return array<string,mixed>|null
+     */
     public function jsonMapOrNull(string $column): ?array
     {
         $json = $this->stringOrNull($column);
         return $json === null ? null : self::jsonMapValue($json, $column);
     }
 
-    /** @return list<mixed> */
+    /**
+     * Decode a JSON array ([...]) as a list.
+     *
+     * @return list<mixed>
+     */
     public function jsonList(string $column): array
     {
         return self::jsonListValue($this->string($column), $column);
     }
 
-    /** @return list<mixed>|null */
+    /**
+     * Decode a JSON array ([...]) as a list, or return NULL.
+     *
+     * @return list<mixed>|null
+     */
     public function jsonListOrNull(string $column): ?array
     {
         $json = $this->stringOrNull($column);
@@ -120,8 +156,8 @@ final readonly class Row
     }
 
     /**
-     * SQL date-time text with an explicit numeric offset or Z.
-     * Naive database timestamps are rejected instead of receiving an invented timezone.
+     * SQL timestamp with explicit timezone offset.
+     * Accepts a numeric offset or Z. Naive database timestamps are rejected instead of receiving an invented timezone.
      * Up to six fractional digits are preserved; longer input is invalid rather than truncated.
      * Numeric offsets outside ±15:59 are rejected.
      */
@@ -130,7 +166,10 @@ final readonly class Row
         return self::dateTimeValue($this->nonNull($column), $column);
     }
 
-    /** Nullable variant of dateTime(); conversion errors are never hidden as NULL. */
+    /**
+     * SQL timestamp with explicit timezone offset, or NULL.
+     * Conversion errors are never hidden as NULL.
+     */
     public function dateTimeOrNull(string $column): ?DateTimeImmutable
     {
         $value = $this->value($column);
@@ -138,6 +177,8 @@ final readonly class Row
     }
 
     /**
+     * Decode a column into the specified backed enum.
+     *
      * @template T of BackedEnum
      * @param class-string<T> $enum
      * @return T
@@ -148,6 +189,8 @@ final readonly class Row
     }
 
     /**
+     * Decode a column into the specified backed enum, or return NULL.
+     *
      * @template T of BackedEnum
      * @param class-string<T> $enum
      * @return T|null
@@ -238,12 +281,10 @@ final readonly class Row
     /** @return array<string,mixed> */
     private static function jsonMapValue(string $json, string $column): array
     {
-        if (!str_starts_with(ltrim($json), '{')) {
-            throw new UnexpectedValueException('Expected a JSON object in column "' . $column . '"');
-        }
         $decoded = self::decodeJson($json, $column);
-        if (!is_array($decoded)) {
-            throw new UnexpectedValueException('Expected a JSON object in column "' . $column . '"');
+        $trimmed = ltrim($json);
+        if (!str_starts_with($trimmed, '{') || !is_array($decoded)) {
+            throw self::unexpectedJsonShape('object', $decoded, $trimmed, $column);
         }
         foreach (array_keys($decoded) as $key) {
             if (!is_string($key)) {
@@ -257,14 +298,47 @@ final readonly class Row
     /** @return list<mixed> */
     private static function jsonListValue(string $json, string $column): array
     {
-        if (!str_starts_with(ltrim($json), '[')) {
-            throw new UnexpectedValueException('Expected a JSON list in column "' . $column . '"');
-        }
         $decoded = self::decodeJson($json, $column);
-        if (!is_array($decoded) || !array_is_list($decoded)) {
-            throw new UnexpectedValueException('Expected a JSON list in column "' . $column . '"');
+        $trimmed = ltrim($json);
+        if (!str_starts_with($trimmed, '[') || !is_array($decoded) || !array_is_list($decoded)) {
+            throw self::unexpectedJsonShape('list', $decoded, $trimmed, $column);
         }
         return $decoded;
+    }
+
+    private static function unexpectedJsonShape(string $expected, mixed $decoded, string $trimmed, string $column): UnexpectedValueException
+    {
+        $actual = self::jsonKind($decoded, $trimmed);
+        $message = 'Expected a JSON ' . $expected . ' in column "' . $column . '", got ' . $actual . '.';
+        if ($expected === 'object' && str_starts_with($trimmed, '[')) {
+            $message .= ' Use jsonList() instead.';
+        } elseif ($expected === 'list' && str_starts_with($trimmed, '{')) {
+            $message .= ' Use jsonMap() instead.';
+        }
+        return new UnexpectedValueException($message);
+    }
+
+    private static function jsonKind(mixed $decoded, string $trimmed): string
+    {
+        if (str_starts_with($trimmed, '{')) {
+            return 'a JSON object';
+        }
+        if (str_starts_with($trimmed, '[')) {
+            return 'a JSON list';
+        }
+        if (is_string($decoded)) {
+            return str_starts_with($trimmed, '"') ? 'a JSON string' : 'a JSON number';
+        }
+        if (is_int($decoded) || is_float($decoded)) {
+            return 'a JSON number';
+        }
+        if (is_bool($decoded)) {
+            return 'a JSON boolean';
+        }
+        if ($decoded === null) {
+            return 'JSON null';
+        }
+        return 'a JSON value';
     }
 
     private static function decodeJson(string $json, string $column): mixed
