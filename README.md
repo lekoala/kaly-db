@@ -141,6 +141,9 @@ Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete(
 For an application schema, write a small ordinary PHP catalog yourself. It is not a runtime registry, base class or framework integration:
 
 ```php
+use Kaly\Db\Database;
+use Kaly\Db\Table;
+
 final readonly class Tables
 {
     public function __construct(
@@ -176,7 +179,7 @@ The catalog documents available tables, centralizes SQL names and mappers, propa
 ```php
 $tables = new Tables($db);
 
-$db->transactional(function (Database $tx) use ($tables): void {
+$db->transactional(function (Database $tx) use ($tables, $slug): void {
     $post = $tables->posts()->fetchOneBy(['slug' => $slug]);
     $tx->execute('INSERT INTO audit_log (event) VALUES (?)', ['post.read']);
 });
