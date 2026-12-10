@@ -106,7 +106,11 @@ function writeGetOrCreateProbeScript(): string
             getenv('KALY_DB_TEST_PASSWORD') ?: null,
             options: [PDO::ATTR_EMULATE_PREPARES => false],
         );
-        file_put_contents($argv[2], (string) $db->fetchValue('SELECT pg_backend_pid()'));
+        $pid = (string) $db->fetchValue('SELECT pg_backend_pid()');
+        $temporaryReadyPath = $argv[2] . '.tmp';
+        if (file_put_contents($temporaryReadyPath, $pid) === false || !rename($temporaryReadyPath, $argv[2])) {
+            throw new RuntimeException('Could not publish the concurrency probe backend pid');
+        }
         $row = $db->table($argv[1])->getOrCreate(
             ['tenant_id' => 3, 'name' => 'race'],
             ['other' => 'child', 'created_at' => 'child'],
@@ -274,11 +278,13 @@ $tests = [
                 $tx->table($tableName)->getOrCreate(['tenant_id' => 3, 'name' => 'race'], ['other' => 'parent', 'created_at' => 'parent']);
                 $process = startGetOrCreateProbe($scriptPath, $tableName, $readyPath, $outputPath, $stdoutPath, $stderrPath);
                 $childPid = waitForGetOrCreateProbeReady($process, $readyPath, $stderrPath);
+                $parentPid = (int) $tx->fetchValue('SELECT pg_backend_pid()');
                 $deadline = microtime(true) + 5.0;
                 do {
                     $blocked =
-                        (int) $tx->fetchValue('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = ? AND wait_event_type IS NOT NULL', [
+                        (int) $tx->fetchValue('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = ? AND ? = ANY (pg_blocking_pids(pid))', [
                             $childPid,
+                            $parentPid,
                         ]);
                     if ($blocked === 1) {
                         break;

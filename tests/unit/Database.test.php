@@ -450,6 +450,12 @@ return [
             ->table('tags')
             ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
         expect($sqlitePdo->queries)->toBe([]);
+
+        $nullMappedPdo = new RecordingPdo();
+        $nullMappedPdo->driver = 'pgsql';
+        $nullMappedPdo->statement->rows = [['id' => 1, 'name' => 'php']];
+        $nullMapped = new Database($nullMappedPdo)->table('tags', map: static fn(array $row): null => null);
+        expect($nullMapped->getOrCreate(['name' => 'php']))->toBe(null);
     }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();

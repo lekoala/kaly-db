@@ -104,16 +104,17 @@ final readonly class Table
             throw new LogicException('getOrCreate requires PostgreSQL 19 or newer');
         }
 
-        if ($this->map === null) {
-            /** @var T|null $row */
-            $row = $this->db->fetchOne($query->sql, $query->params);
-        } else {
-            $row = $this->db->fetchOne($query->sql, $query->params, $this->map);
-        }
-        if ($row === null) {
+        $raw = $this->db->fetchOne($query->sql, $query->params);
+        if ($raw === null) {
             throw new RuntimeException('getOrCreate did not return a row');
         }
-        return $row;
+        if ($this->map === null) {
+            /** @var T $row */
+            $row = $raw;
+            return $row;
+        }
+        $map = $this->map;
+        return $map($raw);
     }
 
     /**

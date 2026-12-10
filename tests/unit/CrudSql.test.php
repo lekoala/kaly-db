@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Kaly\Db\Internal\CrudSql;
 use Kaly\Db\Internal\Identifier;
+use Kaly\Db\Internal\NonNullKeyParameter;
+use Kaly\Db\Parameter;
 use Kaly\Db\Sql;
 
 use function Kaly\Tests\expect;
@@ -63,11 +65,20 @@ return [
                 'INSERT INTO "public"."tags" ("tenant_id", "name", "created_at", "label") VALUES (?, ?, (CURRENT_TIMESTAMP), ?) '
                 . 'ON CONFLICT ("tenant_id", "name") DO SELECT RETURNING *',
             );
-        expect($q->params)->toBe([7, 'php', 'PHP']);
+        expect(count($q->params))->toBe(3);
+        $tenantParam = $q->params[0];
+        $nameParam = $q->params[1];
+        if (!$tenantParam instanceof NonNullKeyParameter || !$nameParam instanceof NonNullKeyParameter) {
+            throw new RuntimeException('Get-or-create key parameters were not marked');
+        }
+        expect($tenantParam->value)->toBe(7);
+        expect($nameParam->value)->toBe('php');
+        expect($q->params[2])->toBe('PHP');
 
         // @mago-expect analysis:invalid-argument
         expect(static fn() => $sql->getOrCreate('tags', []))->toThrow(InvalidArgumentException::class);
         expect(static fn() => $sql->getOrCreate('tags', ['name' => null]))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $sql->getOrCreate('tags', ['name' => Parameter::null()]))->toThrow(InvalidArgumentException::class);
         expect(static fn() => $sql->getOrCreate('tags', ['name' => Sql::expr('lower(?)', ['php'])]))
             ->toThrow(InvalidArgumentException::class);
         expect(static fn() => $sql->getOrCreate('tags', ['name' => 'php'], ['name' => 'overwritten']))

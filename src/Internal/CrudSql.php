@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Db\Internal;
 
 use InvalidArgumentException;
+use Kaly\Db\Parameter;
 use Kaly\Db\SqlFragment;
 use LogicException;
 
@@ -127,13 +128,15 @@ final readonly class CrudSql
         if ($key === []) {
             throw new InvalidArgumentException('Get-or-create requires a non-empty key');
         }
+        $keyValues = [];
         foreach ($key as $column => $value) {
-            if ($value === null) {
+            if ($value === null || $value instanceof Parameter && $value->value === null) {
                 throw new InvalidArgumentException('Get-or-create keys cannot contain null');
             }
             if ($value instanceof SqlFragment) {
                 throw new InvalidArgumentException('Get-or-create keys accept values only, not SQL expressions');
             }
+            $keyValues[$column] = new NonNullKeyParameter($value);
         }
         foreach ($values as $column => $value) {
             if (array_key_exists($column, $key)) {
@@ -142,7 +145,7 @@ final readonly class CrudSql
         }
 
         $row = [
-            ...$key,
+            ...$keyValues,
             ...$values,
         ];
         $insert = $this->insert($table, [$row]);
