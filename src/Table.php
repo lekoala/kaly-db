@@ -6,6 +6,7 @@ namespace Kaly\Db;
 
 use Closure;
 use Kaly\Db\Internal\Identifier;
+use Kaly\Db\Postgres\PostgresTable;
 use LogicException;
 use UnexpectedValueException;
 
@@ -14,21 +15,21 @@ use UnexpectedValueException;
  * Not a schema-aware repository or entity. Does not connect until an operation runs.
  * @template T
  */
-final readonly class Table
+readonly class Table
 {
     /**
      * Null means unmapped associative rows. Reads branch on null because passing the nullable
      * callable directly widens static analyzer inference to array|T.
      * @var (Closure(array<string,mixed>):T)|null
      */
-    private ?Closure $map;
+    protected ?Closure $map;
 
     /**
      * @param (callable(array<string,mixed>):T)|null $map
      */
     public function __construct(
-        private Database $db,
-        private string $name,
+        protected Database $db,
+        protected string $name,
         ?callable $map = null,
     ) {
         Identifier::validateTableName($name);
@@ -80,6 +81,16 @@ final readonly class Table
             return $row;
         }
         return $this->db->fetchOne($query->sql, $query->params, $this->map);
+    }
+
+    /**
+     * PostgreSQL-specific operations on this table. Creating this view does not connect;
+     * each PostgreSQL operation validates the actual server when it runs.
+     * @return PostgresTable<T>
+     */
+    public function postgres(): PostgresTable
+    {
+        return new PostgresTable($this->db, $this->name, $this->map);
     }
 
     /**

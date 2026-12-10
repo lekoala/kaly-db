@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Kaly\Db\Internal\CrudSql;
 use Kaly\Db\Internal\Identifier;
 use Kaly\Db\Internal\ParameterBinder;
+use Kaly\Db\Postgres\PostgresTableFactory;
 use LogicException;
 use PDO;
 use PDOStatement;
@@ -456,12 +457,29 @@ final class Database
     }
 
     /**
+     * PostgreSQL-specific table factory. Creating it does not connect or validate the server;
+     * PostgreSQL operations validate the actual server when they run.
+     */
+    public function postgres(): PostgresTableFactory
+    {
+        return new PostgresTableFactory($this);
+    }
+
+    /**
      * PDO's last inserted ID, unconverted: a string, or false. Driver-specific;
      * PostgreSQL requires a sequence used in this session, and RETURNING is usually preferable.
      */
     public function lastInsertId(?string $name = null): string|false
     {
         return $this->pdo()->lastInsertId($name);
+    }
+
+    /**
+     * @internal Encode one value through the same binder used by statement execution.
+     */
+    public function encodeParameter(mixed $value): Parameter
+    {
+        return $this->binder->encode($value);
     }
 
     /**

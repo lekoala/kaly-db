@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use Kaly\Db\Database;
+use Kaly\Db\Parameter;
+use Kaly\Db\ParameterEncoder;
+use Kaly\Db\Postgres\PostgresTable;
 use Kaly\Db\QueryEvent;
 
 use function Kaly\Tests\expect;
@@ -16,6 +19,7 @@ final class RecordingStatement extends PDOStatement
     public array $rows = [];
     public bool $closed = false;
     public bool $failClose = false;
+    public int $rowsAffected = 1;
 
     public function __construct() {}
 
@@ -50,7 +54,7 @@ final class RecordingStatement extends PDOStatement
 
     public function rowCount(): int
     {
-        return 1;
+        return $this->rowsAffected;
     }
 }
 
@@ -70,6 +74,7 @@ final class RecordingPdo extends PDO
     public int $driverLookups = 0;
     public int $errmode = PDO::ERRMODE_EXCEPTION;
     public string $driver = 'sqlite';
+    public string $serverVersion = '19.0';
 
     public function __construct()
     {
@@ -82,6 +87,9 @@ final class RecordingPdo extends PDO
             return $this->errmode;
         }
         ++$this->driverLookups;
+        if ($attribute === PDO::ATTR_SERVER_VERSION) {
+            return $this->serverVersion;
+        }
         return $this->driver;
     }
 
@@ -422,6 +430,99 @@ return [
         $mysqlDb->table('posts')->truncate();
         expect($mysqlPdo->queries)->toBe(['TRUNCATE TABLE `posts`']);
     }),
+    test('postgres table get-or-create requires PostgreSQL 19 and uses one returning statement', static function (): void {
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $pdo->statement->rows = [['id' => 1, 'name' => 'php']];
+        $db = new Database($pdo);
+        $row = $db->postgres()->table('tags')->getOrCreate(['name' => 'php'], ['created_at' => 'now']);
+        expect($row)->toBe(['id' => 1, 'name' => 'php']);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "created_at") VALUES (?, ?) ON CONFLICT ("name") DO SELECT RETURNING *',
+        ]);
+        expect($db->table('tags')->postgres())->toBeInstanceOf(PostgresTable::class);
+
+        $oldPdo = new RecordingPdo();
+        $oldPdo->driver = 'pgsql';
+        $oldPdo->serverVersion = '18.3';
+        expect(static fn() => new Database($oldPdo)
+            ->postgres()
+            ->table('tags')
+            ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
+        expect($oldPdo->queries)->toBe([]);
+
+        $sqlitePdo = new RecordingPdo();
+        expect(static fn() => new Database($sqlitePdo)
+            ->postgres()
+            ->table('tags')
+            ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
+        expect($sqlitePdo->queries)->toBe([]);
+
+        $nullMappedPdo = new RecordingPdo();
+        $nullMappedPdo->driver = 'pgsql';
+        $nullMappedPdo->statement->rows = [['id' => 1, 'name' => 'php']];
+        $nullMapped = new Database($nullMappedPdo)
+            ->postgres()
+            ->table('tags', map: static fn(array $row): null => null);
+        expect($nullMapped->getOrCreate(['name' => 'php']))->toBe(null);
+    }),
+    test('postgres get-or-create rejects null keys after parameter encoding before execution', static function (): void {
+        $encoder = new class implements ParameterEncoder {
+            public function encode(object $value): ?Parameter
+            {
+                return $value instanceof stdClass ? Parameter::null() : null;
+            }
+        };
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $table = new Database($pdo, [$encoder])
+            ->postgres()
+            ->table('tags');
+        expect(static fn() => $table->getOrCreate(['name' => null]))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $table->getOrCreate(['name' => Parameter::null()]))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $table->getOrCreate(['name' => new stdClass()]))->toThrow(InvalidArgumentException::class);
+        expect($pdo->queries)->toBe([]);
+    }),
+    test('postgres insert-if-not-exists and upsert use targeted conflict statements on PostgreSQL 9.5+', static function (): void {
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $pdo->serverVersion = '18.3';
+        $pdo->statement->rowsAffected = 0;
+        $table = new Database($pdo)
+            ->postgres()
+            ->table('tags');
+        expect($table->insertIfNotExists(['name' => 'php'], ['created_at' => 'now']))->toBe(false);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "created_at") VALUES (?, ?) ON CONFLICT ("name") DO NOTHING',
+        ]);
+
+        $pdo->queries = [];
+        $pdo->statement->rowsAffected = 1;
+        expect($table->upsert(['name' => 'php'], ['label' => 'PHP', 'created_at' => 'now'], ['label']))->toBe(1);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "label", "created_at") VALUES (?, ?, ?) ON CONFLICT ("name") DO UPDATE SET "label" = EXCLUDED."label"',
+        ]);
+
+        foreach (['9.4', 'not-a-version'] as $version) {
+            $oldPdo = new RecordingPdo();
+            $oldPdo->driver = 'pgsql';
+            $oldPdo->serverVersion = $version;
+            $oldTable = new Database($oldPdo)
+                ->postgres()
+                ->table('tags');
+            expect(static fn() => $oldTable->insertIfNotExists(['name' => 'php']))->toThrow(LogicException::class);
+            expect(static fn() => $oldTable->upsert(['name' => 'php'], ['label' => 'PHP'], ['label']))->toThrow(LogicException::class);
+            expect($oldPdo->queries)->toBe([]);
+        }
+
+        $sqlitePdo = new RecordingPdo();
+        $sqliteTable = new Database($sqlitePdo)
+            ->postgres()
+            ->table('tags');
+        expect(static fn() => $sqliteTable->insertIfNotExists(['name' => 'php']))->toThrow(LogicException::class);
+        expect(static fn() => $sqliteTable->upsert(['name' => 'php'], ['label' => 'PHP'], ['label']))->toThrow(LogicException::class);
+        expect($sqlitePdo->queries)->toBe([]);
+    }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();
         $calls = 0;
@@ -430,6 +531,10 @@ return [
             return $pdo;
         });
         $posts = $db->table('posts');
+        $postgresPosts = $db->postgres()->table('posts');
+        $postgresView = $posts->postgres();
+        expect($postgresPosts)->toBeInstanceOf(PostgresTable::class);
+        expect($postgresView)->toBeInstanceOf(PostgresTable::class);
         expect($calls)->toBe(0);
         $pdo->statement->rows = [['id' => 1]];
         expect($posts->fetchOneBy(['id' => 1]))->toBe(['id' => 1]);

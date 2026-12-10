@@ -199,7 +199,7 @@ final readonly class CrudSql
         return ['sql' => ' WHERE ' . implode(' AND ', $parts), 'params' => $params];
     }
 
-    private function column(int|string $column): string
+    public function column(int|string $column): string
     {
         if (!is_string($column)) {
             throw new InvalidArgumentException('Expected a named column');

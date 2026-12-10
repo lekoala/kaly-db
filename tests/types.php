@@ -11,6 +11,7 @@ namespace Kaly\Db\Tests\Types;
 
 use Generator;
 use Kaly\Db\Database;
+use Kaly\Db\Postgres\PostgresTable;
 use Kaly\Db\Row;
 use Kaly\Db\Table;
 
@@ -130,6 +131,53 @@ function mappedTableRows(Database $db): array
 function mappedTableOne(Database $db): ?Post
 {
     return $db->table('posts', map: Post::fromRow(...))->fetchOneBy(['id' => 42]);
+}
+
+/** @return array<string,mixed> */
+function unmappedTableGetOrCreate(Database $db): array
+{
+    return $db->postgres()->table('posts')->getOrCreate(['id' => 42]);
+}
+
+function mappedTableGetOrCreate(Database $db): Post
+{
+    return $db
+        ->postgres()
+        ->table('posts', map: Post::fromRow(...))
+        ->getOrCreate(['id' => 42]);
+}
+
+function occasionalTableGetOrCreate(Database $db): Post
+{
+    return $db
+        ->table('posts', map: Post::fromRow(...))
+        ->postgres()
+        ->getOrCreate(['id' => 42]);
+}
+
+function postgresInsertIfNotExists(Database $db): bool
+{
+    return $db->postgres()->table('posts')->insertIfNotExists(['id' => 42]);
+}
+
+function postgresUpsert(Database $db): int
+{
+    return $db->postgres()->table('posts')->upsert(['id' => 42], ['title' => 'new'], ['title']);
+}
+
+/** @return PostgresTable<Post> */
+function mappedPostgresTable(Database $db): PostgresTable
+{
+    return $db->postgres()->table('posts', map: Post::fromRow(...));
+}
+
+/** @return list<Post> */
+function mappedPostgresRows(Database $db): array
+{
+    return $db
+        ->postgres()
+        ->table('posts', map: Post::fromRow(...))
+        ->fetchBy();
 }
 
 /** @return Table<Post> */
