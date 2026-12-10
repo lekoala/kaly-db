@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Kaly\Db\DateTimeEncoder;
-use Kaly\Db\Internal\NonNullKeyParameter;
 use Kaly\Db\Internal\ParameterBinder;
 use Kaly\Db\Parameter;
 use Kaly\Db\ParameterEncoder;
@@ -86,18 +85,6 @@ return [
         };
         expect(new ParameterBinder([$encoder])->encode(Status::Draft)->value)->toBe('custom-status');
         expect(new ParameterBinder()->encode(Status::Draft)->value)->toBe('draft');
-    }),
-    test('non-null key parameters reject null after parameter encoding', static function (): void {
-        $encoder = new class implements ParameterEncoder {
-            public function encode(object $value): ?Parameter
-            {
-                return $value instanceof stdClass ? Parameter::null() : null;
-            }
-        };
-        $binder = new ParameterBinder([$encoder]);
-        expect($binder->encode(new NonNullKeyParameter('key'))->value)->toBe('key');
-        expect(static fn() => $binder->encode(new NonNullKeyParameter(Parameter::null())))->toThrow(InvalidArgumentException::class);
-        expect(static fn() => $binder->encode(new NonNullKeyParameter(new stdClass())))->toThrow(InvalidArgumentException::class);
     }),
     test('encoder lists and closed LOB streams are rejected', static function (): void {
         $encoder = new class implements ParameterEncoder {

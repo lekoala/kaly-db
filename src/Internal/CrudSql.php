@@ -128,15 +128,13 @@ final readonly class CrudSql
         if ($key === []) {
             throw new InvalidArgumentException('Get-or-create requires a non-empty key');
         }
-        $keyValues = [];
-        foreach ($key as $column => $value) {
+        foreach ($key as $value) {
             if ($value === null || $value instanceof Parameter && $value->value === null) {
                 throw new InvalidArgumentException('Get-or-create keys cannot contain null');
             }
             if ($value instanceof SqlFragment) {
                 throw new InvalidArgumentException('Get-or-create keys accept values only, not SQL expressions');
             }
-            $keyValues[$column] = new NonNullKeyParameter($value);
         }
         foreach ($values as $column => $value) {
             if (array_key_exists($column, $key)) {
@@ -145,7 +143,7 @@ final readonly class CrudSql
         }
 
         $row = [
-            ...$keyValues,
+            ...$key,
             ...$values,
         ];
         $insert = $this->insert($table, [$row]);

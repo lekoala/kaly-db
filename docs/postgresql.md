@@ -58,7 +58,7 @@ $posts->fetchByAuthorId($authorId, limit: 50);  // list<PostRow>
 $posts->updateById($id, ['published_at' => $clock->now()]);
 ```
 
-The generator can use native SQL with `$db->fetchOne(..., map: PostRow::fromRow(...))` or delegate dynamic assignments to common CRUD. Use explicit projections and deterministic sorting where required, not blind `SELECT *`. For PostgreSQL `RETURNING` and `ON CONFLICT`, generate native SQL or use an explicitly capability-gated primitive such as `getOrCreate()`; do not emulate those semantics portably when the engine cannot preserve their guarantees.
+The generator can use native SQL with `$db->fetchOne(..., map: PostRow::fromRow(...))` or delegate dynamic assignments to common CRUD. Use explicit projections and deterministic sorting where required, not blind `SELECT *`. For PostgreSQL `RETURNING` and `ON CONFLICT`, generate native SQL or use explicit native extensions such as `PostgresTable::getOrCreate()`; do not emulate those semantics portably when the engine cannot preserve their guarantees. A generated PostgreSQL catalog may centralize the engine choice by returning `$db->postgres()->table(...)`.
 
 ## Index-aware access as a structural contract
 

@@ -6,9 +6,8 @@ namespace Kaly\Db;
 
 use Closure;
 use Kaly\Db\Internal\Identifier;
+use Kaly\Db\Postgres\PostgresTable;
 use LogicException;
-use PDO;
-use RuntimeException;
 use UnexpectedValueException;
 
 /**
@@ -16,21 +15,21 @@ use UnexpectedValueException;
  * Not a schema-aware repository or entity. Does not connect until an operation runs.
  * @template T
  */
-final readonly class Table
+readonly class Table
 {
     /**
      * Null means unmapped associative rows. Reads branch on null because passing the nullable
      * callable directly widens static analyzer inference to array|T.
      * @var (Closure(array<string,mixed>):T)|null
      */
-    private ?Closure $map;
+    protected ?Closure $map;
 
     /**
      * @param (callable(array<string,mixed>):T)|null $map
      */
     public function __construct(
-        private Database $db,
-        private string $name,
+        protected Database $db,
+        protected string $name,
         ?callable $map = null,
     ) {
         Identifier::validateTableName($name);
@@ -85,36 +84,13 @@ final readonly class Table
     }
 
     /**
-     * Atomically insert a row or return the existing row conflicting on `$key`.
-     * PostgreSQL 19 or newer only: the key must exactly match a usable non-partial unique index or constraint,
-     * must be non-empty and cannot contain null. Initialization values cannot overwrite
-     * key columns. An existing row is never updated; a conflict on another constraint,
-     * a missing matching unique index or an unsupported server fails explicitly.
-     * No hidden transaction or retry is used. The insertion is genuinely attempted:
-     * sequences may advance and BEFORE INSERT triggers may run even for an existing row.
-     * @param non-empty-array<string,mixed> $key
-     * @param array<string,mixed> $values
-     * @return T
+     * PostgreSQL-specific operations on this table. Creating this view does not connect;
+     * each PostgreSQL operation validates the actual server when it runs.
+     * @return PostgresTable<T>
      */
-    public function getOrCreate(array $key, array $values = []): mixed
+    public function postgres(): PostgresTable
     {
-        $crud = $this->db->crudSql();
-        $query = $crud->getOrCreate($this->name, $key, $values);
-        if ($crud->driver() !== 'pgsql' || !$this->supportsPostgreSqlGetOrCreate()) {
-            throw new LogicException('getOrCreate requires PostgreSQL 19 or newer');
-        }
-
-        $raw = $this->db->fetchOne($query->sql, $query->params);
-        if ($raw === null) {
-            throw new RuntimeException('getOrCreate did not return a row');
-        }
-        if ($this->map === null) {
-            /** @var T $row */
-            $row = $raw;
-            return $row;
-        }
-        $map = $this->map;
-        return $map($raw);
+        return new PostgresTable($this->db, $this->name, $this->map);
     }
 
     /**
@@ -203,18 +179,5 @@ final readonly class Table
     {
         $query = $this->db->crudSql()->exists($this->name, $where);
         return $this->db->fetchOne($query->sql, $query->params) !== null;
-    }
-
-    private function supportsPostgreSqlGetOrCreate(): bool
-    {
-        $version = $this->db->pdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
-        if (!is_string($version) && !is_int($version) && !is_float($version)) {
-            return false;
-        }
-        $matches = [];
-        if (preg_match('/\A(\d+)/', (string) $version, $matches) !== 1) {
-            return false;
-        }
-        return (int) $matches[1] >= 19;
     }
 }

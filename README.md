@@ -132,7 +132,6 @@ $users = $db->table('users');
 
 $users->insert(['id' => 7, 'email' => $email]);
 $users->insertMany([$row1, $row2]);
-$users->getOrCreate(['email' => $email], ['created_at' => $clock->now()]); // PostgreSQL 19+
 $users->fetchOneBy(['id' => 7]);
 $users->fetchAll(orderBy: ['id' => 'ASC']);
 $users->fetchBy(['active' => true], orderBy: ['id' => 'ASC'], limit: 50, offset: 100);
@@ -145,7 +144,19 @@ $users->count(['active' => true]);
 
 Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or general upserts, write the SQL. Empty read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
 
-`getOrCreate($key, $values = [])` is the one narrow exception to generic upsert staying native SQL. It is available only on PostgreSQL 19 or newer and compiles to one `INSERT ... ON CONFLICT (...) DO SELECT RETURNING *` statement. `$key` must be non-empty, contain no null or SQL expression, and exactly match a usable non-partial unique index or unique constraint. `$values` only initializes a newly inserted row and cannot overwrite a key column. An existing row is returned through the table mapper and is never updated. A missing matching unique index, a conflict on another constraint and every other database error fail explicitly. No transaction, retry, schema introspection, fake update or error-message parsing is hidden in the call.
+Native capabilities that cannot share the same contract are explicit extensions rather than hidden fallbacks. PostgreSQL tables are available either for one operation or directly from the connection factory:
+
+```php
+$pgUsers = $db->postgres()->table('users'); // PostgresTable<array<string,mixed>>
+$user = $pgUsers->getOrCreate(['email' => $email], ['created_at' => $clock->now()]);
+
+// Occasional access from a common table view:
+$user = $db->table('users')->postgres()->getOrCreate(['email' => $email]);
+```
+
+`PostgresTable<T>` extends `Table<T>`: common CRUD keeps the same mapper, connection, transactions and generic row type, while PostgreSQL operations live only on the specialized type. An application catalog for a PostgreSQL schema can therefore return `PostgresTable<T>` directly and centralize the engine choice.
+
+`getOrCreate($key, $values = [])` is the one narrow exception to generic upsert staying native SQL. It is available only on PostgreSQL 19 or newer and compiles to one `INSERT ... ON CONFLICT (...) DO SELECT RETURNING *` statement. `$key` must be non-empty, contain no null or SQL expression, and exactly match a usable non-partial unique index or unique constraint. `$values` only initializes a newly inserted row and cannot overwrite a key column. An existing row is returned through the table mapper and is never updated. A missing matching unique index, a conflict limited to another constraint and every other database error fail explicitly. When the target key and another unique constraint conflict simultaneously, PostgreSQL does not promise which index detects the conflict first: the operation may return the target row or fail, but never updates the target row. No transaction, retry, schema introspection, fake update or error-message parsing is hidden in the call.
 
 The insertion is genuinely attempted even when the key already exists: PostgreSQL sequences may advance and `BEFORE INSERT` triggers may execute. PostgreSQL 18, SQLite, MySQL and MariaDB are currently rejected before execution. Their possible fallbacks all weaken the contract without an explicit transaction or additional locking: `DO NOTHING RETURNING` + `SELECT` has an autocommit deletion race, while MySQL/MariaDB error `1062` does not identify which unique constraint failed, ordinary `REPEATABLE READ` reads can use an older snapshot, and parsing error messages or using `INSERT IGNORE`/fake updates is intentionally out of scope.
 
@@ -182,7 +193,7 @@ $rows = $posts->fetchBy();                    // list<PostRow>
 $post = $posts->fetchOneBy(['id' => 42]);      // ?PostRow
 ```
 
-Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. `getOrCreate()` writes arrays but returns its row through the mapper. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
+Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. PostgreSQL `getOrCreate()` writes arrays but returns its row through the mapper. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
 
 For an application schema, write a small ordinary PHP catalog yourself. It is not a runtime registry, base class or framework integration:
 
@@ -218,6 +229,27 @@ final readonly class PostsRepository
         );
     }
 }
+```
+
+For a PostgreSQL application schema, the same catalog can centralize the engine choice and expose native operations without repeating `postgres()` at every call site:
+
+```php
+use Kaly\Db\Postgres\PostgresTable;
+
+final readonly class PostgresTables
+{
+    public function __construct(
+        private Database $db,
+    ) {}
+
+    /** @return PostgresTable<TagRow> */
+    public function tags(): PostgresTable
+    {
+        return $this->db->postgres()->table('tags', map: TagRow::fromRow(...));
+    }
+}
+
+$tag = $tables->tags()->getOrCreate(['name' => $name]);
 ```
 
 The catalog documents available tables, centralizes SQL names and mappers, propagates generic types to IDEs and static analysis, and is a natural constructor-injected dependency. Ordering and business filtering stay in repositories. Because `Database::transactional()` invokes its callback with the same pinned `Database` instance, a catalog built from that instance remains usable inside the transaction alongside native SQL:

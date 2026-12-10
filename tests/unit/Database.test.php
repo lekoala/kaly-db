@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use Kaly\Db\Database;
+use Kaly\Db\Parameter;
+use Kaly\Db\ParameterEncoder;
+use Kaly\Db\Postgres\PostgresTable;
 use Kaly\Db\QueryEvent;
 
 use function Kaly\Tests\expect;
@@ -426,27 +429,30 @@ return [
         $mysqlDb->table('posts')->truncate();
         expect($mysqlPdo->queries)->toBe(['TRUNCATE TABLE `posts`']);
     }),
-    test('table get-or-create requires PostgreSQL 19 and uses one returning statement', static function (): void {
+    test('postgres table get-or-create requires PostgreSQL 19 and uses one returning statement', static function (): void {
         $pdo = new RecordingPdo();
         $pdo->driver = 'pgsql';
         $pdo->statement->rows = [['id' => 1, 'name' => 'php']];
         $db = new Database($pdo);
-        $row = $db->table('tags')->getOrCreate(['name' => 'php'], ['created_at' => 'now']);
+        $row = $db->postgres()->table('tags')->getOrCreate(['name' => 'php'], ['created_at' => 'now']);
         expect($row)->toBe(['id' => 1, 'name' => 'php']);
         expect($pdo->queries)->toBe([
             'INSERT INTO "tags" ("name", "created_at") VALUES (?, ?) ON CONFLICT ("name") DO SELECT RETURNING *',
         ]);
+        expect($db->table('tags')->postgres())->toBeInstanceOf(PostgresTable::class);
 
         $oldPdo = new RecordingPdo();
         $oldPdo->driver = 'pgsql';
         $oldPdo->serverVersion = '18.3';
         expect(static fn() => new Database($oldPdo)
+            ->postgres()
             ->table('tags')
             ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
         expect($oldPdo->queries)->toBe([]);
 
         $sqlitePdo = new RecordingPdo();
         expect(static fn() => new Database($sqlitePdo)
+            ->postgres()
             ->table('tags')
             ->getOrCreate(['name' => 'php']))->toThrow(LogicException::class);
         expect($sqlitePdo->queries)->toBe([]);
@@ -454,8 +460,27 @@ return [
         $nullMappedPdo = new RecordingPdo();
         $nullMappedPdo->driver = 'pgsql';
         $nullMappedPdo->statement->rows = [['id' => 1, 'name' => 'php']];
-        $nullMapped = new Database($nullMappedPdo)->table('tags', map: static fn(array $row): null => null);
+        $nullMapped = new Database($nullMappedPdo)
+            ->postgres()
+            ->table('tags', map: static fn(array $row): null => null);
         expect($nullMapped->getOrCreate(['name' => 'php']))->toBe(null);
+    }),
+    test('postgres get-or-create rejects null keys after parameter encoding before execution', static function (): void {
+        $encoder = new class implements ParameterEncoder {
+            public function encode(object $value): ?Parameter
+            {
+                return $value instanceof stdClass ? Parameter::null() : null;
+            }
+        };
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $table = new Database($pdo, [$encoder])
+            ->postgres()
+            ->table('tags');
+        expect(static fn() => $table->getOrCreate(['name' => null]))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $table->getOrCreate(['name' => Parameter::null()]))->toThrow(InvalidArgumentException::class);
+        expect(static fn() => $table->getOrCreate(['name' => new stdClass()]))->toThrow(InvalidArgumentException::class);
+        expect($pdo->queries)->toBe([]);
     }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();
@@ -465,6 +490,10 @@ return [
             return $pdo;
         });
         $posts = $db->table('posts');
+        $postgresPosts = $db->postgres()->table('posts');
+        $postgresView = $posts->postgres();
+        expect($postgresPosts)->toBeInstanceOf(PostgresTable::class);
+        expect($postgresView)->toBeInstanceOf(PostgresTable::class);
         expect($calls)->toBe(0);
         $pdo->statement->rows = [['id' => 1]];
         expect($posts->fetchOneBy(['id' => 1]))->toBe(['id' => 1]);

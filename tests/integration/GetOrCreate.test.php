@@ -111,7 +111,7 @@ function writeGetOrCreateProbeScript(): string
         if (file_put_contents($temporaryReadyPath, $pid) === false || !rename($temporaryReadyPath, $argv[2])) {
             throw new RuntimeException('Could not publish the concurrency probe backend pid');
         }
-        $row = $db->table($argv[1])->getOrCreate(
+        $row = $db->postgres()->table($argv[1])->getOrCreate(
             ['tenant_id' => 3, 'name' => 'race'],
             ['other' => 'child', 'created_at' => 'child'],
         );
@@ -202,7 +202,7 @@ $tests = [
         $tableName = 'kaly_goc_' . bin2hex(random_bytes(6));
         createGetOrCreateTable($db, $tableName);
         try {
-            $table = $db->table($tableName, map: GetOrCreateTagRow::fromRow(...));
+            $table = $db->postgres()->table($tableName, map: GetOrCreateTagRow::fromRow(...));
             $created = $table->getOrCreate(['tenant_id' => 1, 'name' => 'php'], ['other' => 'first']);
             expect($created instanceof GetOrCreateTagRow)->toBe(true);
             expect($created->id)->toBe(1);
@@ -217,6 +217,19 @@ $tests = [
             // The conflicting attempt consumed a sequence value even though no row was inserted.
             $next = $table->getOrCreate(['tenant_id' => 1, 'name' => 'next'], ['other' => 'third']);
             expect($next->id)->toBe(3);
+
+            // PostgreSQL does not specify which unique index detects a row conflicting with both
+            // the target key and another constraint. Either native outcome is valid; the existing
+            // row must never be updated and no partial row may appear.
+            try {
+                $simultaneous = $table->getOrCreate(['tenant_id' => 1, 'name' => 'php'], ['other' => 'third']);
+                expect($simultaneous->id)->toBe(1);
+                expect($simultaneous->other)->toBe('first');
+            } catch (PDOException $exception) {
+                expect($exception->getCode())->toBe('23505');
+            }
+            expect($table->fetchOneBy(['tenant_id' => 1, 'name' => 'php'])?->other)->toBe('first');
+            expect($table->count())->toBe(2);
 
             expect(static fn() => $table->getOrCreate(['tenant_id' => 1, 'name' => 'other-key'], ['other' => 'first']))
                 ->toThrow(PDOException::class);
@@ -233,7 +246,7 @@ $tests = [
         createGetOrCreateTable($db, $tableName);
         try {
             $db->transactional(static function (Database $tx) use ($tableName): void {
-                $table = $tx->table($tableName);
+                $table = $tx->postgres()->table($tableName);
                 $row = $table->getOrCreate(['tenant_id' => 2, 'name' => 'transaction'], ['other' => 'tx']);
                 expect($row['other'] ?? null)->toBe('tx');
                 expect($table->fetchOneBy(['tenant_id' => 2, 'name' => 'transaction'])['other'] ?? null)->toBe('tx');
@@ -242,7 +255,7 @@ $tests = [
             expect($table->fetchOneBy(['tenant_id' => 2, 'name' => 'transaction'])['other'] ?? null)->toBe('tx');
 
             expect(static fn() => $db->transactional(static function (Database $tx) use ($tableName): never {
-                $tx->table($tableName)->getOrCreate(['tenant_id' => 2, 'name' => 'rollback'], ['other' => 'rollback']);
+                $tx->postgres()->table($tableName)->getOrCreate(['tenant_id' => 2, 'name' => 'rollback'], ['other' => 'rollback']);
                 throw new DomainException('rollback get-or-create');
             }))
                 ->toThrow(DomainException::class);
@@ -275,7 +288,10 @@ $tests = [
                 $stderrPath,
                 &$process,
             ): void {
-                $tx->table($tableName)->getOrCreate(['tenant_id' => 3, 'name' => 'race'], ['other' => 'parent', 'created_at' => 'parent']);
+                $tx
+                    ->postgres()
+                    ->table($tableName)
+                    ->getOrCreate(['tenant_id' => 3, 'name' => 'race'], ['other' => 'parent', 'created_at' => 'parent']);
                 $process = startGetOrCreateProbe($scriptPath, $tableName, $readyPath, $outputPath, $stdoutPath, $stderrPath);
                 $childPid = waitForGetOrCreateProbeReady($process, $readyPath, $stderrPath);
                 $parentPid = (int) $tx->fetchValue('SELECT pg_backend_pid()');
@@ -484,7 +500,7 @@ $tests = [
             );
             $db->execute("CREATE TRIGGER {$tableName}_before BEFORE INSERT ON $tableName FOR EACH ROW EXECUTE FUNCTION $functionName()");
 
-            $table = $db->table($tableName);
+            $table = $db->postgres()->table($tableName);
             $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'one']);
             $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'two']);
             expect((int) $db->fetchValue("SELECT COUNT(*) FROM $logTable WHERE name = 'triggered'"))->toBe(2);
@@ -498,7 +514,7 @@ $tests = [
         if ($fixture->driver === 'pgsql' && getOrCreatePostgreSqlMajor($fixture) >= 19) {
             skip('PostgreSQL 19 is supported');
         }
-        $table = $fixture->db->table($fixture->tableName);
+        $table = $fixture->db->postgres()->table($fixture->tableName);
         expect(static fn() => $table->getOrCreate(['id' => 1]))->toThrow(LogicException::class);
     }),
 ];

@@ -57,13 +57,6 @@ final readonly class ParameterBinder
 
     public function encode(mixed $value): Parameter
     {
-        if ($value instanceof NonNullKeyParameter) {
-            $parameter = $this->encode($value->value);
-            if ($parameter->value === null) {
-                throw new InvalidArgumentException('Get-or-create keys cannot contain null');
-            }
-            return $parameter;
-        }
         if ($value instanceof Parameter) {
             self::assertValidLob($value);
             return $value;
