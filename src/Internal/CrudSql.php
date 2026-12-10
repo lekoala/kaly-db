@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Kaly\Db\Internal;
 
 use InvalidArgumentException;
-use Kaly\Db\Parameter;
 use Kaly\Db\SqlFragment;
 use LogicException;
 
@@ -116,48 +115,6 @@ final readonly class CrudSql
     }
 
     /**
-     * PostgreSQL 19 native atomic insert-or-select. `$key` must be the exact column
-     * list of a usable unique index; no schema introspection verifies that here.
-     * @param non-empty-array<string,mixed> $key
-     * @param array<string,mixed> $values
-     */
-    public function getOrCreate(string $table, array $key, array $values = []): SqlFragment
-    {
-        // Runtime guards kept: docblock types are not enforced by PHP.
-        // @mago-expect analysis:redundant-condition-given-docblock-type,docblock-type-contradiction
-        if ($key === []) {
-            throw new InvalidArgumentException('Get-or-create requires a non-empty key');
-        }
-        foreach ($key as $value) {
-            if ($value === null || $value instanceof Parameter && $value->value === null) {
-                throw new InvalidArgumentException('Get-or-create keys cannot contain null');
-            }
-            if ($value instanceof SqlFragment) {
-                throw new InvalidArgumentException('Get-or-create keys accept values only, not SQL expressions');
-            }
-        }
-        foreach ($values as $column => $value) {
-            if (array_key_exists($column, $key)) {
-                throw new InvalidArgumentException('Get-or-create initialization values cannot overwrite key columns');
-            }
-        }
-
-        $row = [
-            ...$key,
-            ...$values,
-        ];
-        $insert = $this->insert($table, [$row]);
-        $conflictColumns = [];
-        foreach ($key as $column => $value) {
-            $conflictColumns[] = $this->column($column);
-        }
-        return new SqlFragment(
-            $insert->sql . ' ON CONFLICT (' . implode(', ', $conflictColumns) . ') DO SELECT RETURNING *',
-            $insert->params,
-        );
-    }
-
-    /**
      * @param non-empty-array<string,mixed> $changes
      * @param non-empty-array<string,mixed> $where
      */
@@ -242,7 +199,7 @@ final readonly class CrudSql
         return ['sql' => ' WHERE ' . implode(' AND ', $parts), 'params' => $params];
     }
 
-    private function column(int|string $column): string
+    public function column(int|string $column): string
     {
         if (!is_string($column)) {
             throw new InvalidArgumentException('Expected a named column');

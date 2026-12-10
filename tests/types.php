@@ -155,6 +155,16 @@ function occasionalTableGetOrCreate(Database $db): Post
         ->getOrCreate(['id' => 42]);
 }
 
+function postgresInsertIfNotExists(Database $db): bool
+{
+    return $db->postgres()->table('posts')->insertIfNotExists(['id' => 42]);
+}
+
+function postgresUpsert(Database $db): int
+{
+    return $db->postgres()->table('posts')->upsert(['id' => 42], ['title' => 'new'], ['title']);
+}
+
 /** @return PostgresTable<Post> */
 function mappedPostgresTable(Database $db): PostgresTable
 {

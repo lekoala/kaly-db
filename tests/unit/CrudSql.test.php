@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Kaly\Db\Internal\CrudSql;
 use Kaly\Db\Internal\Identifier;
-use Kaly\Db\Parameter;
 use Kaly\Db\Sql;
 
 use function Kaly\Tests\expect;
@@ -51,29 +50,6 @@ return [
         expect(static fn() => $sql->delete('posts', ['id' => Sql::expr('1 OR 1 = 1')]))->toThrow(InvalidArgumentException::class);
         // @mago-expect analysis:invalid-argument
         expect(static fn() => Sql::expr('x', ['named' => 1]))->toThrow(InvalidArgumentException::class);
-    }),
-    test('get-or-create compiles PostgreSQL insert-or-select with a distinct key and values', static function (): void {
-        $sql = new CrudSql(new Identifier('pgsql'));
-        $q = $sql->getOrCreate(
-            'public.tags',
-            ['tenant_id' => 7, 'name' => 'php'],
-            ['created_at' => Sql::expr('CURRENT_TIMESTAMP'), 'label' => 'PHP'],
-        );
-        expect($q->sql)
-            ->toBe(
-                'INSERT INTO "public"."tags" ("tenant_id", "name", "created_at", "label") VALUES (?, ?, (CURRENT_TIMESTAMP), ?) '
-                . 'ON CONFLICT ("tenant_id", "name") DO SELECT RETURNING *',
-            );
-        expect($q->params)->toBe([7, 'php', 'PHP']);
-
-        // @mago-expect analysis:invalid-argument
-        expect(static fn() => $sql->getOrCreate('tags', []))->toThrow(InvalidArgumentException::class);
-        expect(static fn() => $sql->getOrCreate('tags', ['name' => null]))->toThrow(InvalidArgumentException::class);
-        expect(static fn() => $sql->getOrCreate('tags', ['name' => Parameter::null()]))->toThrow(InvalidArgumentException::class);
-        expect(static fn() => $sql->getOrCreate('tags', ['name' => Sql::expr('lower(?)', ['php'])]))
-            ->toThrow(InvalidArgumentException::class);
-        expect(static fn() => $sql->getOrCreate('tags', ['name' => 'php'], ['name' => 'overwritten']))
-            ->toThrow(InvalidArgumentException::class);
     }),
     test('truncate uses native whole-table SQL', static function (): void {
         expect(new CrudSql(new Identifier('sqlite'))->truncate('public.posts')->sql)->toBe('DELETE FROM "public"."posts"');

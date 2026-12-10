@@ -19,6 +19,7 @@ final class RecordingStatement extends PDOStatement
     public array $rows = [];
     public bool $closed = false;
     public bool $failClose = false;
+    public int $rowsAffected = 1;
 
     public function __construct() {}
 
@@ -53,7 +54,7 @@ final class RecordingStatement extends PDOStatement
 
     public function rowCount(): int
     {
-        return 1;
+        return $this->rowsAffected;
     }
 }
 
@@ -481,6 +482,46 @@ return [
         expect(static fn() => $table->getOrCreate(['name' => Parameter::null()]))->toThrow(InvalidArgumentException::class);
         expect(static fn() => $table->getOrCreate(['name' => new stdClass()]))->toThrow(InvalidArgumentException::class);
         expect($pdo->queries)->toBe([]);
+    }),
+    test('postgres insert-if-not-exists and upsert use targeted conflict statements on PostgreSQL 9.5+', static function (): void {
+        $pdo = new RecordingPdo();
+        $pdo->driver = 'pgsql';
+        $pdo->serverVersion = '18.3';
+        $pdo->statement->rowsAffected = 0;
+        $table = new Database($pdo)
+            ->postgres()
+            ->table('tags');
+        expect($table->insertIfNotExists(['name' => 'php'], ['created_at' => 'now']))->toBe(false);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "created_at") VALUES (?, ?) ON CONFLICT ("name") DO NOTHING',
+        ]);
+
+        $pdo->queries = [];
+        $pdo->statement->rowsAffected = 1;
+        expect($table->upsert(['name' => 'php'], ['label' => 'PHP', 'created_at' => 'now'], ['label']))->toBe(1);
+        expect($pdo->queries)->toBe([
+            'INSERT INTO "tags" ("name", "label", "created_at") VALUES (?, ?, ?) ON CONFLICT ("name") DO UPDATE SET "label" = EXCLUDED."label"',
+        ]);
+
+        foreach (['9.4', 'not-a-version'] as $version) {
+            $oldPdo = new RecordingPdo();
+            $oldPdo->driver = 'pgsql';
+            $oldPdo->serverVersion = $version;
+            $oldTable = new Database($oldPdo)
+                ->postgres()
+                ->table('tags');
+            expect(static fn() => $oldTable->insertIfNotExists(['name' => 'php']))->toThrow(LogicException::class);
+            expect(static fn() => $oldTable->upsert(['name' => 'php'], ['label' => 'PHP'], ['label']))->toThrow(LogicException::class);
+            expect($oldPdo->queries)->toBe([]);
+        }
+
+        $sqlitePdo = new RecordingPdo();
+        $sqliteTable = new Database($sqlitePdo)
+            ->postgres()
+            ->table('tags');
+        expect(static fn() => $sqliteTable->insertIfNotExists(['name' => 'php']))->toThrow(LogicException::class);
+        expect(static fn() => $sqliteTable->upsert(['name' => 'php'], ['label' => 'PHP'], ['label']))->toThrow(LogicException::class);
+        expect($sqlitePdo->queries)->toBe([]);
     }),
     test('CRUD SQL is built once per resolved handle; table() does not connect', static function (): void {
         $pdo = new RecordingPdo();

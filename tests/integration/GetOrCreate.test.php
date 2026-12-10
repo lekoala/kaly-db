@@ -55,6 +55,13 @@ function requirePostgreSql19(DatabaseFixture $fixture): void
     }
 }
 
+function requirePostgreSqlConflictTarget(DatabaseFixture $fixture): void
+{
+    if ($fixture->driver !== 'pgsql') {
+        skip('PostgreSQL conflict operation');
+    }
+}
+
 function createGetOrCreateTable(Database $db, string $tableName): void
 {
     $db->execute(
@@ -111,10 +118,15 @@ function writeGetOrCreateProbeScript(): string
         if (file_put_contents($temporaryReadyPath, $pid) === false || !rename($temporaryReadyPath, $argv[2])) {
             throw new RuntimeException('Could not publish the concurrency probe backend pid');
         }
-        $row = $db->postgres()->table($argv[1])->getOrCreate(
-            ['tenant_id' => 3, 'name' => 'race'],
-            ['other' => 'child', 'created_at' => 'child'],
-        );
+        $table = $db->postgres()->table($argv[1]);
+        $key = ['tenant_id' => 3, 'name' => 'race'];
+        $values = ['other' => 'child', 'created_at' => 'child'];
+        $row = match ($argv[4] ?? 'getOrCreate') {
+            'insertIfNotExists' => $table->insertIfNotExists($key, $values),
+            'upsert' => $table->upsert($key, $values, ['other', 'created_at']),
+            'getOrCreate' => $table->getOrCreate($key, $values),
+            default => throw new RuntimeException('Unknown concurrency probe operation'),
+        };
         file_put_contents($argv[3], json_encode($row, JSON_THROW_ON_ERROR));
         PHP;
     $script = str_replace('%AUTOLOAD%', var_export($autoload, true), $script);
@@ -134,6 +146,7 @@ function startGetOrCreateProbe(
     string $outputPath,
     string $stdoutPath,
     string $stderrPath,
+    string $operation = 'getOrCreate',
 ): mixed {
     $pipes = [];
     $descriptors = [
@@ -141,7 +154,7 @@ function startGetOrCreateProbe(
         1 => [0 => 'file', 1 => $stdoutPath, 2 => 'w'],
         2 => [0 => 'file', 1 => $stderrPath, 2 => 'w'],
     ];
-    $process = proc_open([PHP_BINARY, $scriptPath, $tableName, $readyPath, $outputPath], $descriptors, $pipes);
+    $process = proc_open([PHP_BINARY, $scriptPath, $tableName, $readyPath, $outputPath, $operation], $descriptors, $pipes);
     if (!is_resource($process)) {
         throw new RuntimeException('Could not start the concurrency probe');
     }
@@ -193,6 +206,91 @@ function waitForGetOrCreateProbeExit(mixed $process): void
     throw new RuntimeException('Concurrency probe stayed blocked after commit');
 }
 
+/**
+ * @return array{payload:mixed,row:array<string,mixed>|null,count:int}
+ */
+function runPostgreSqlConflictConcurrencyProbe(Database $db, string $operation): array
+{
+    $tableName = 'kaly_goc_cc_' . bin2hex(random_bytes(6));
+    createGetOrCreateTable($db, $tableName);
+    $scriptPath = writeGetOrCreateProbeScript();
+    $suffix = bin2hex(random_bytes(6));
+    $readyPath = sys_get_temp_dir() . '/kaly-goc-ready-' . $suffix;
+    $outputPath = sys_get_temp_dir() . '/kaly-goc-output-' . $suffix;
+    /** @var non-empty-string $stdoutPath */
+    $stdoutPath = sys_get_temp_dir() . '/kaly-goc-stdout-' . $suffix;
+    /** @var non-empty-string $stderrPath */
+    $stderrPath = sys_get_temp_dir() . '/kaly-goc-stderr-' . $suffix;
+    $process = null;
+    try {
+        $db->transactional(static function (Database $tx) use (
+            $tableName,
+            $scriptPath,
+            $readyPath,
+            $outputPath,
+            $stdoutPath,
+            $stderrPath,
+            $operation,
+            &$process,
+        ): void {
+            $tx->table($tableName)->insert([
+                'tenant_id' => 3,
+                'name' => 'race',
+                'other' => 'parent',
+                'created_at' => 'parent',
+            ]);
+            $process = startGetOrCreateProbe($scriptPath, $tableName, $readyPath, $outputPath, $stdoutPath, $stderrPath, $operation);
+            $childPid = waitForGetOrCreateProbeReady($process, $readyPath, $stderrPath);
+            $parentPid = (int) $tx->fetchValue('SELECT pg_backend_pid()');
+            $deadline = microtime(true) + 5.0;
+            do {
+                $blocked =
+                    (int) $tx->fetchValue('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = ? AND ? = ANY (pg_blocking_pids(pid))', [
+                        $childPid,
+                        $parentPid,
+                    ]);
+                if ($blocked === 1) {
+                    break;
+                }
+                usleep(10_000);
+            } while (microtime(true) < $deadline);
+            expect($blocked)->toBe(1);
+
+            // Leaving this callback commits while the child is blocked on the uncommitted key.
+        });
+        if (!is_resource($process)) {
+            throw new RuntimeException('Concurrency probe was not started');
+        }
+        waitForGetOrCreateProbeExit($process);
+
+        $output = is_file($outputPath) ? file_get_contents($outputPath) : false;
+        $stderr = is_file($stderrPath) ? file_get_contents($stderrPath) : '';
+        if (!is_string($output) || $output === '') {
+            throw new RuntimeException('Missing concurrency probe output; stderr: ' . (is_string($stderr) ? $stderr : ''));
+        }
+        $payload = json_decode($output, true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            throw new RuntimeException(
+                'Invalid concurrency probe output: ' . var_export($output, true) . ' stderr: ' . var_export($stderr, true),
+            );
+        }
+        $row = $db->fetchOne("SELECT other, created_at FROM $tableName WHERE tenant_id = 3 AND name = 'race'");
+        $count = (int) $db->fetchValue("SELECT COUNT(*) FROM $tableName");
+        return ['payload' => $payload, 'row' => $row, 'count' => $count];
+    } finally {
+        if (is_resource($process)) {
+            proc_terminate($process);
+            proc_close($process);
+        }
+        foreach ([$scriptPath, $readyPath, $outputPath, $stdoutPath, $stderrPath] as $path) {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+        dropGetOrCreateTable($db, $tableName);
+    }
+}
+
 $tests = [
     test('get-or-create maps composite keys defaults existing rows and constraint errors', static function (
         DatabaseFixture $fixture,
@@ -239,6 +337,74 @@ $tests = [
             dropGetOrCreateTable($db, $tableName);
         }
     }),
+    test('insert-if-not-exists reports insertion without mapping or updating existing rows', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        requirePostgreSqlConflictTarget($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_iine_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        try {
+            $table = $db->postgres()->table($tableName, map: static function (): never {
+                throw new LogicException('insertIfNotExists must not map a row');
+            });
+            expect($table->insertIfNotExists(['tenant_id' => 1, 'name' => 'php'], ['other' => 'first']))->toBe(true);
+            expect($table->insertIfNotExists(['tenant_id' => 1, 'name' => 'php'], ['other' => 'second', 'created_at' => 'must-not-update']))
+                ->toBe(false);
+
+            $row = $db->fetchOne("SELECT id, created_at, other FROM $tableName WHERE tenant_id = 1 AND name = 'php'");
+            expect((int) ($row['id'] ?? 0))->toBe(1);
+            expect($row['created_at'] ?? null)->toBe('database-default');
+            expect($row['other'] ?? null)->toBe('first');
+
+            // The conflicting attempt consumed a sequence value even though no row was inserted.
+            expect($table->insertIfNotExists(['tenant_id' => 1, 'name' => 'next'], ['other' => 'third']))->toBe(true);
+            $next = $db->fetchOne("SELECT id FROM $tableName WHERE tenant_id = 1 AND name = 'next'");
+            expect((int) ($next['id'] ?? 0))->toBe(3);
+
+            expect(static fn() => $table->insertIfNotExists(['tenant_id' => 1, 'name' => 'other-key'], ['other' => 'first']))
+                ->toThrow(PDOException::class);
+            expect(static fn() => $table->insertIfNotExists(['name' => 'missing-composite-part'], ['other' => 'unused']))
+                ->toThrow(PDOException::class);
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
+    test('upsert updates only explicit columns and preserves omitted initialization values', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        requirePostgreSqlConflictTarget($fixture);
+        $db = $fixture->db;
+        $tableName = 'kaly_goc_upsert_' . bin2hex(random_bytes(6));
+        createGetOrCreateTable($db, $tableName);
+        try {
+            $table = $db->postgres()->table($tableName);
+            expect($table->upsert(
+                ['tenant_id' => 1, 'name' => 'php'],
+                ['other' => 'first', 'created_at' => 'initial'],
+                ['other', 'created_at'],
+            ))
+                ->toBe(1);
+            expect($table->upsert(['tenant_id' => 1, 'name' => 'php'], ['other' => 'second', 'created_at' => 'must-not-update'], ['other']))
+                ->toBe(1);
+
+            $row = $db->fetchOne("SELECT id, created_at, other FROM $tableName WHERE tenant_id = 1 AND name = 'php'");
+            expect((int) ($row['id'] ?? 0))->toBe(1);
+            expect($row['created_at'] ?? null)->toBe('initial');
+            expect($row['other'] ?? null)->toBe('second');
+
+            expect(static fn() => $table->upsert(
+                ['tenant_id' => 1, 'name' => 'other-key'],
+                ['other' => 'second', 'created_at' => 'new'],
+                ['other'],
+            ))
+                ->toThrow(PDOException::class);
+            expect(static fn() => $table->upsert(['name' => 'missing-composite-part'], ['other' => 'unused'], ['other']))
+                ->toThrow(PDOException::class);
+        } finally {
+            dropGetOrCreateTable($db, $tableName);
+        }
+    }),
     test('get-or-create participates in an existing transaction without owning it', static function (DatabaseFixture $fixture): void {
         requirePostgreSql19($fixture);
         $db = $fixture->db;
@@ -264,80 +430,39 @@ $tests = [
             dropGetOrCreateTable($db, $tableName);
         }
     }),
-    test('get-or-create is atomic across two PostgreSQL connections', static function (DatabaseFixture $fixture): void {
-        requirePostgreSql19($fixture);
-        $db = $fixture->db;
-        $tableName = 'kaly_goc_cc_' . bin2hex(random_bytes(6));
-        createGetOrCreateTable($db, $tableName);
-        $scriptPath = writeGetOrCreateProbeScript();
-        $suffix = bin2hex(random_bytes(6));
-        $readyPath = sys_get_temp_dir() . '/kaly-goc-ready-' . $suffix;
-        $outputPath = sys_get_temp_dir() . '/kaly-goc-output-' . $suffix;
-        /** @var non-empty-string $stdoutPath */
-        $stdoutPath = sys_get_temp_dir() . '/kaly-goc-stdout-' . $suffix;
-        /** @var non-empty-string $stderrPath */
-        $stderrPath = sys_get_temp_dir() . '/kaly-goc-stderr-' . $suffix;
-        $process = null;
-        try {
-            $db->transactional(static function (Database $tx) use (
-                $tableName,
-                $scriptPath,
-                $readyPath,
-                $outputPath,
-                $stdoutPath,
-                $stderrPath,
-                &$process,
-            ): void {
-                $tx
-                    ->postgres()
-                    ->table($tableName)
-                    ->getOrCreate(['tenant_id' => 3, 'name' => 'race'], ['other' => 'parent', 'created_at' => 'parent']);
-                $process = startGetOrCreateProbe($scriptPath, $tableName, $readyPath, $outputPath, $stdoutPath, $stderrPath);
-                $childPid = waitForGetOrCreateProbeReady($process, $readyPath, $stderrPath);
-                $parentPid = (int) $tx->fetchValue('SELECT pg_backend_pid()');
-                $deadline = microtime(true) + 5.0;
-                do {
-                    $blocked =
-                        (int) $tx->fetchValue('SELECT COUNT(*) FROM pg_stat_activity WHERE pid = ? AND ? = ANY (pg_blocking_pids(pid))', [
-                            $childPid,
-                            $parentPid,
-                        ]);
-                    if ($blocked === 1) {
-                        break;
-                    }
-                    usleep(10_000);
-                } while (microtime(true) < $deadline);
-                expect($blocked)->toBe(1);
+    test('PostgreSQL conflict operations are atomic across two connections', static function (DatabaseFixture $fixture): void {
+        requirePostgreSqlConflictTarget($fixture);
+        $operations = ['insertIfNotExists', 'upsert'];
+        if (getOrCreatePostgreSqlMajor($fixture) >= 19) {
+            $operations[] = 'getOrCreate';
+        }
 
-                // Leaving this callback commits while the child is blocked on the uncommitted key.
-            });
-            if (!is_resource($process)) {
-                throw new RuntimeException('Concurrency probe was not started');
+        foreach ($operations as $operation) {
+            $result = runPostgreSqlConflictConcurrencyProbe($fixture->db, $operation);
+            expect($result['count'])->toBe(1);
+            $row = $result['row'];
+            if (!is_array($row)) {
+                throw new RuntimeException('The conflict concurrency probe did not leave exactly one row');
             }
-            waitForGetOrCreateProbeExit($process);
 
-            $output = is_file($outputPath) ? file_get_contents($outputPath) : '';
-            $stderr = is_file($stderrPath) ? file_get_contents($stderrPath) : '';
-            $payload = json_decode(is_string($output) ? $output : '', true);
-            if (!is_array($payload)) {
-                throw new RuntimeException(
-                    'Invalid concurrency probe output: ' . var_export($output, true) . ' stderr: ' . var_export($stderr, true),
-                );
-            }
-            expect($payload['other'] ?? null)->toBe('parent');
-            expect($payload['created_at'] ?? null)->toBe('parent');
-            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $tableName"))->toBe(1);
-        } finally {
-            if (is_resource($process)) {
-                proc_terminate($process);
-                proc_close($process);
-            }
-            foreach ([$scriptPath, $readyPath, $outputPath, $stdoutPath, $stderrPath] as $path) {
-                if (is_file($path)) {
-                    unlink($path);
+            if ($operation === 'getOrCreate') {
+                $payload = $result['payload'];
+                if (!is_array($payload)) {
+                    throw new RuntimeException('getOrCreate concurrency probe did not return a row');
                 }
+                expect($payload['other'] ?? null)->toBe('parent');
+                expect($payload['created_at'] ?? null)->toBe('parent');
+                expect($row['other'] ?? null)->toBe('parent');
+                expect($row['created_at'] ?? null)->toBe('parent');
+            } elseif ($operation === 'insertIfNotExists') {
+                expect($result['payload'])->toBe(false);
+                expect($row['other'] ?? null)->toBe('parent');
+                expect($row['created_at'] ?? null)->toBe('parent');
+            } else {
+                expect($result['payload'])->toBe(1);
+                expect($row['other'] ?? null)->toBe('child');
+                expect($row['created_at'] ?? null)->toBe('child');
             }
-            dropGetOrCreateTable($db, $tableName);
         }
     }),
     test('PostgreSQL 18 insert-or-select fallback keeps an autocommit deletion gap', static function (DatabaseFixture $fixture): void {
@@ -483,8 +608,10 @@ $tests = [
             expect(static fn() => $db->fetchOne($sql))->toThrow(PDOException::class);
         }
     }),
-    test('before-insert triggers run even when get-or-create selects an existing row', static function (DatabaseFixture $fixture): void {
-        requirePostgreSql19($fixture);
+    test('before-insert triggers run when conflict operations select or update existing rows', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        requirePostgreSqlConflictTarget($fixture);
         $db = $fixture->db;
         $tableName = 'kaly_goc_trig_' . bin2hex(random_bytes(6));
         $logTable = $tableName . '_log';
@@ -501,9 +628,16 @@ $tests = [
             $db->execute("CREATE TRIGGER {$tableName}_before BEFORE INSERT ON $tableName FOR EACH ROW EXECUTE FUNCTION $functionName()");
 
             $table = $db->postgres()->table($tableName);
-            $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'one']);
-            $table->getOrCreate(['tenant_id' => 4, 'name' => 'triggered'], ['other' => 'two']);
-            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $logTable WHERE name = 'triggered'"))->toBe(2);
+            $key = ['tenant_id' => 4, 'name' => 'triggered'];
+            $table->insertIfNotExists($key, ['other' => 'one']);
+            $table->insertIfNotExists($key, ['other' => 'two']);
+            $table->upsert($key, ['other' => 'three'], ['other']);
+            $expected = 3;
+            if (getOrCreatePostgreSqlMajor($fixture) >= 19) {
+                $table->getOrCreate($key, ['other' => 'four']);
+                $expected = 4;
+            }
+            expect((int) $db->fetchValue("SELECT COUNT(*) FROM $logTable WHERE name = 'triggered'"))->toBe($expected);
         } finally {
             $db->execute("DROP TABLE IF EXISTS $logTable");
             dropGetOrCreateTable($db, $tableName);

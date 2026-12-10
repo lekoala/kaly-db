@@ -149,6 +149,12 @@ Native capabilities that cannot share the same contract are explicit extensions 
 ```php
 $pgUsers = $db->postgres()->table('users'); // PostgresTable<array<string,mixed>>
 $user = $pgUsers->getOrCreate(['email' => $email], ['created_at' => $clock->now()]);
+$inserted = $pgUsers->insertIfNotExists(['email' => $email], ['created_at' => $clock->now()]);
+$count = $pgUsers->upsert(
+    ['email' => $email],
+    ['name' => $name, 'updated_at' => $clock->now()],
+    ['name', 'updated_at'],
+);
 
 // Occasional access from a common table view:
 $user = $db->table('users')->postgres()->getOrCreate(['email' => $email]);
@@ -156,9 +162,17 @@ $user = $db->table('users')->postgres()->getOrCreate(['email' => $email]);
 
 `PostgresTable<T>` extends `Table<T>`: common CRUD keeps the same mapper, connection, transactions and generic row type, while PostgreSQL operations live only on the specialized type. An application catalog for a PostgreSQL schema can therefore return `PostgresTable<T>` directly and centralize the engine choice.
 
-`getOrCreate($key, $values = [])` is the one narrow exception to generic upsert staying native SQL. It is available only on PostgreSQL 19 or newer and compiles to one `INSERT ... ON CONFLICT (...) DO SELECT RETURNING *` statement. `$key` must be non-empty, contain no null or SQL expression, and exactly match a usable non-partial unique index or unique constraint. `$values` only initializes a newly inserted row and cannot overwrite a key column. An existing row is returned through the table mapper and is never updated. A missing matching unique index, a conflict limited to another constraint and every other database error fail explicitly. When the target key and another unique constraint conflict simultaneously, PostgreSQL does not promise which index detects the conflict first: the operation may return the target row or fail, but never updates the target row. No transaction, retry, schema introspection, fake update or error-message parsing is hidden in the call.
+PostgreSQL exposes three targeted conflict operations. All of them use the same validation: `$key` must be non-empty, contain no null or SQL expression, exactly match a usable non-partial unique index or unique constraint, and `$values` cannot overwrite a key column. A missing matching unique index, a conflict limited to another constraint and every other database error fail explicitly. No transaction, retry, schema introspection, fake update or error-message parsing is hidden in any call.
 
-The insertion is genuinely attempted even when the key already exists: PostgreSQL sequences may advance and `BEFORE INSERT` triggers may execute. PostgreSQL 18, SQLite, MySQL and MariaDB are currently rejected before execution. Their possible fallbacks all weaken the contract without an explicit transaction or additional locking: `DO NOTHING RETURNING` + `SELECT` has an autocommit deletion race, while MySQL/MariaDB error `1062` does not identify which unique constraint failed, ordinary `REPEATABLE READ` reads can use an older snapshot, and parsing error messages or using `INSERT IGNORE`/fake updates is intentionally out of scope.
+| Method | New row | Existing row | Return |
+| --- | --- | --- | --- |
+| `insertIfNotExists($key, $values = [])` | Inserts | Does nothing | `bool`: whether a row was inserted |
+| `getOrCreate($key, $values = [])` | Inserts | Reads | `T` through the table mapper |
+| `upsert($key, $values, $update)` | Inserts | Updates | `int`: affected row count |
+
+`insertIfNotExists()` and `upsert()` require PostgreSQL 9.5 or newer. `insertIfNotExists()` compiles to `INSERT ... ON CONFLICT (...) DO NOTHING` without `RETURNING` or row mapping. `upsert()` compiles to `INSERT ... ON CONFLICT (...) DO UPDATE SET ...` and takes an explicit non-empty list of columns to update from `EXCLUDED`; it never implicitly updates all columns, rejects update columns absent from `$values` and refuses to update key columns. `getOrCreate()` is the one narrow exception to generic upsert staying native SQL: it requires PostgreSQL 19 or newer and compiles to one `INSERT ... ON CONFLICT (...) DO SELECT RETURNING *` statement. An existing row is returned through the table mapper and is never updated.
+
+When the target key and another unique constraint conflict simultaneously, PostgreSQL does not promise which index detects the conflict first: a conflict operation may follow the target path or fail, but never updates or reads a row that does not match the requested key. The insertion is genuinely attempted even when the key already exists: PostgreSQL sequences may advance and `BEFORE INSERT` triggers may execute. For `getOrCreate()`, PostgreSQL 18, SQLite, MySQL and MariaDB are currently rejected before execution. Their possible fallbacks all weaken the contract without an explicit transaction or additional locking: `DO NOTHING RETURNING` + `SELECT` has an autocommit deletion race, while MySQL/MariaDB error `1062` does not identify which unique constraint failed, ordinary `REPEATABLE READ` reads can use an older snapshot, and parsing error messages or using `INSERT IGNORE`/fake updates is intentionally out of scope.
 
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
 
@@ -193,7 +207,7 @@ $rows = $posts->fetchBy();                    // list<PostRow>
 $post = $posts->fetchOneBy(['id' => 42]);      // ?PostRow
 ```
 
-Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. PostgreSQL `getOrCreate()` writes arrays but returns its row through the mapper. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
+Mapping affects row reads only. `insert()`, `insertMany()`, `update()`, `delete()` and `truncate()` still take explicit arrays or criteria and never convert objects back into rows. PostgreSQL `getOrCreate()` writes arrays but returns its row through the mapper, while `insertIfNotExists()` and `upsert()` return write outcomes without invoking it. `count()` and `exists()` do not invoke the mapper. Constructing the table still does not connect or map anything. There is no per-query mapper override on `Table`: use native SQL through `Database` for projections and specialized queries. If a mapper itself returns `null`, `fetchOneBy()` cannot distinguish that present row from a missing row; row mappers should normally produce a value.
 
 For an application schema, write a small ordinary PHP catalog yourself. It is not a runtime registry, base class or framework integration:
 

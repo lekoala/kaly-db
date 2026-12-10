@@ -28,7 +28,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Script files | `executeScript()` takes SQL text only, with no path detection; `executeFile()` reads a trusted developer-controlled path as given (no base directory or sandbox) and delegates to it; missing/unreadable fails before connecting. File loading only, no migration bookkeeping |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
 | Criteria | Equality, `AND`, `IS NULL` only; empty read criteria mean all rows; no fragments in `WHERE` helpers |
-| Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL; PostgreSQL 19+ `getOrCreate()` lives on `PostgresTable` rather than being emulated |
+| Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL; targeted PostgreSQL conflict operations live on `PostgresTable` rather than being emulated |
 | Native extensions | The common API covers contracts that can reasonably be shared; engine-specific capabilities are explicit specialized types, never hidden fallbacks or a generic capability system |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
