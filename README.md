@@ -128,6 +128,8 @@ Measurements and scripts: [streaming note](docs/streaming.md).
 ## Simple CRUD
 
 ```php
+use Kaly\Db\Sql;
+
 $users = $db->table('users');
 
 $users->insert(['id' => 7, 'email' => $email]);
@@ -140,9 +142,33 @@ $users->delete(['id' => 7]);
 $users->truncate();
 $users->exists(['email' => $email]);
 $users->count(['active' => true]);
+
+$active = Sql::expr('active = ? AND email LIKE ?', [true, '%@example.test']);
+$users->fetchBy($active, orderBy: ['id' => 'ASC'], limit: 50);
+$users->count($active);
 ```
 
-Criteria are equality comparisons joined with `AND`; a PHP `null` becomes `IS NULL`. That is deliberately all: for joins, ranges, `OR`, `RETURNING` or general upserts, write the SQL. Empty read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
+Read criteria are either an associative array or one `SqlFragment`. The array keeps its deliberately small semantics: equality comparisons joined with `AND`, with PHP `null` becoming `IS NULL`. A fragment is the trusted SQL predicate after `WHERE`, with positional parameters; it is developer-written SQL, never user input. Fragments are inserted verbatim, so identifiers inside them need the same validation or allowlisting as native SQL. A leading `WHERE` keyword is a programming error and fails before execution. The same fragment can be reused across `fetchBy()`, `fetchOneBy()`, `exists()` and `count()`. Writes intentionally remain array-only: complex updates and deletes stay native SQL, as do joins, subqueries, aggregations, projections and general upserts.
+
+Empty array read criteria select all rows and generate no artificial `WHERE` clause. `fetchAll()` is the discoverable form of that whole-table read and delegates to the same machinery as `fetchBy([])`. `fetchOneBy()` returns the first matching row or `null`; it does not prove uniqueness. Ordering is always explicit: without `orderBy`, row order is database-defined.
+
+`Sql::and()` and `Sql::or()` compose fragments without becoming a predicate language: they only preserve explicit grouping and positional parameter order. Empty compositions fail rather than silently becoming true or false.
+
+```php
+use Kaly\Db\Sql;
+
+$conditions = [Sql::expr('tenant = ?', [$tenant])];
+if ($search !== '') {
+    $conditions[] = Sql::or(
+        Sql::expr("name LIKE ? ESCAPE '\\'", [$search]),
+        Sql::expr("email LIKE ? ESCAPE '\\'", [$search]),
+    );
+}
+
+$where = Sql::and(...$conditions);
+$total = $users->count($where);
+$rows = $users->fetchBy($where, orderBy: ['id' => 'ASC'], limit: 20, offset: 40);
+```
 
 Native capabilities that cannot share the same contract are explicit extensions rather than hidden fallbacks. PostgreSQL tables are available either for one operation or directly from the connection factory:
 

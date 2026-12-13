@@ -13,6 +13,7 @@ use Generator;
 use Kaly\Db\Database;
 use Kaly\Db\Postgres\PostgresTable;
 use Kaly\Db\Row;
+use Kaly\Db\Sql;
 use Kaly\Db\Table;
 
 final readonly class Post
@@ -251,4 +252,8 @@ function wholeTableWrites(Table $posts): void
     $posts->delete([]);
     // @mago-expect analysis:invalid-argument
     $posts->update(['views' => 0], []);
+    // @mago-expect analysis:invalid-argument
+    $posts->delete(Sql::expr('id = ?', [1]));
+    // @mago-expect analysis:invalid-argument
+    $posts->update(['views' => 0], Sql::expr('id = ?', [1]));
 }
