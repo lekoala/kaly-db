@@ -21,10 +21,10 @@ final readonly class CrudSql
     }
 
     /**
-     * @param array<string,mixed> $where
+     * @param array<string,mixed>|SqlFragment $where
      * @param array<array-key,mixed> $orderBy Validated here: column => ASC|DESC.
      */
-    public function select(string $table, array $where, array $orderBy, ?int $limit, int $offset): SqlFragment
+    public function select(string $table, array|SqlFragment $where, array $orderBy, ?int $limit, int $offset): SqlFragment
     {
         if ($limit !== null && $limit < 0 || $offset < 0 || $offset !== 0 && $limit === null) {
             throw new InvalidArgumentException('Invalid limit or offset (offset requires limit)');
@@ -54,18 +54,18 @@ final readonly class CrudSql
     }
 
     /**
-     * @param array<string,mixed> $where
+     * @param array<string,mixed>|SqlFragment $where
      */
-    public function count(string $table, array $where): SqlFragment
+    public function count(string $table, array|SqlFragment $where): SqlFragment
     {
         $criteria = $this->where($where);
         return new SqlFragment('SELECT COUNT(*) FROM ' . $this->identifier->table($table) . $criteria['sql'], $criteria['params']);
     }
 
     /**
-     * @param array<string,mixed> $where
+     * @param array<string,mixed>|SqlFragment $where
      */
-    public function exists(string $table, array $where): SqlFragment
+    public function exists(string $table, array|SqlFragment $where): SqlFragment
     {
         $criteria = $this->where($where);
         return new SqlFragment('SELECT 1 FROM ' . $this->identifier->table($table) . $criteria['sql'] . ' LIMIT 1', $criteria['params']);
@@ -174,11 +174,18 @@ final readonly class CrudSql
     }
 
     /**
-     * @param array<string,mixed> $where
+     * @param array<string,mixed>|SqlFragment $where
      * @return array{sql:string,params:list<mixed>}
      */
-    private function where(array $where): array
+    private function where(array|SqlFragment $where): array
     {
+        if ($where instanceof SqlFragment) {
+            $predicate = trim($where->sql);
+            if (preg_match('/\Awhere\b/i', $predicate) === 1) {
+                throw new InvalidArgumentException('SQL criteria fragments expect a predicate without the WHERE keyword');
+            }
+            return ['sql' => ' WHERE ' . SqlGrouping::parenthesize($predicate), 'params' => $where->params];
+        }
         if ($where === []) {
             return ['sql' => '', 'params' => []];
         }
@@ -187,7 +194,9 @@ final readonly class CrudSql
         foreach ($where as $column => $value) {
             $name = $this->column($column);
             if ($value instanceof SqlFragment) {
-                throw new InvalidArgumentException('CRUD criteria accept equality or null only; use native SQL for expressions');
+                throw new InvalidArgumentException(
+                    'CRUD array criteria accept equality or null only; SQL expressions are not allowed in array criteria',
+                );
             }
             if ($value === null) {
                 $parts[] = $name . ' IS NULL';
@@ -216,7 +225,7 @@ final readonly class CrudSql
             foreach ($value->params as $param) {
                 $params[] = $param;
             }
-            return '(' . $value->sql . ')';
+            return SqlGrouping::parenthesize($value->sql);
         }
         $params[] = $value;
         return '?';

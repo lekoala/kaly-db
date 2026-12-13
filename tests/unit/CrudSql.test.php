@@ -36,10 +36,43 @@ return [
         expect($sql->count('posts', [])->sql)->toBe('SELECT COUNT(*) FROM "posts"');
         expect($sql->exists('posts', [])->sql)->toBe('SELECT 1 FROM "posts" LIMIT 1');
     }),
+    test('SQL fragments become reusable read predicates', static function (): void {
+        $sql = new CrudSql(new Identifier('pgsql'));
+        $where = Sql::expr('tenant = ? AND (name LIKE ? OR email LIKE ?)', [7, 'a%', 'a%']);
+        $q = $sql->select('public.posts', $where, ['id' => 'desc'], 10, 2);
+        expect($q->sql)
+            ->toBe(
+                'SELECT * FROM "public"."posts" WHERE (tenant = ? AND (name LIKE ? OR email LIKE ?)'
+                . "\n"
+                . ') ORDER BY "id" DESC LIMIT ? OFFSET ?',
+            );
+        expect($q->params)->toBe([7, 'a%', 'a%', 10, 2]);
+        expect($sql->count('posts', $where)->sql)
+            ->toBe('SELECT COUNT(*) FROM "posts" WHERE (tenant = ? AND (name LIKE ? OR email LIKE ?)' . "\n" . ')');
+        expect($sql->exists('posts', $where)->sql)
+            ->toBe('SELECT 1 FROM "posts" WHERE (tenant = ? AND (name LIKE ? OR email LIKE ?)' . "\n" . ') LIMIT 1');
+        expect(static fn() => $sql->count('posts', Sql::expr('WHERE id = 1')))->toThrow(InvalidArgumentException::class);
+        $commented = Sql::expr('tenant = ? -- tenant scope', [7]);
+        expect($sql->count('posts', $commented)->sql)->toBe("SELECT COUNT(*) FROM \"posts\" WHERE (tenant = ? -- tenant scope\n)");
+    }),
+    test('Sql and/or compose grouping and positional parameter order', static function (): void {
+        $where = Sql::and(Sql::expr('tenant = ?', [7]), Sql::or(Sql::expr('name LIKE ?', ['a%']), Sql::expr('email LIKE ?', ['a%'])));
+        expect($where->sql)->toBe("(tenant = ?\n) AND ((name LIKE ?\n) OR (email LIKE ?\n)\n)");
+        expect($where->params)->toBe([7, 'a%', 'a%']);
+        $parameterless = Sql::and(Sql::expr('published_at IS NULL'));
+        expect($parameterless->sql)->toBe("(published_at IS NULL\n)");
+        expect($parameterless->params)->toBe([]);
+        $commented = Sql::and(Sql::expr('tenant = ? -- tenant scope', [7]), Sql::expr('active = ?', [true]));
+        expect($commented->sql)->toBe("(tenant = ? -- tenant scope\n) AND (active = ?\n)");
+        expect($commented->params)->toBe([7, true]);
+        expect(Sql::and(...))->toThrow(InvalidArgumentException::class);
+        expect(Sql::or(...))->toThrow(InvalidArgumentException::class);
+    }),
     test('mutations reject empty criteria and preserve expression parameter order', static function (): void {
         $sql = new CrudSql(new Identifier('sqlite'));
         $q = $sql->update('posts', ['views' => Sql::expr('views + ?', [2]), 'title' => 'new'], ['id' => 1, 'published_at' => null]);
-        expect($q->sql)->toBe('UPDATE "posts" SET "views" = (views + ?), "title" = ? WHERE "id" = ? AND "published_at" IS NULL');
+        expect($q->sql)
+            ->toBe('UPDATE "posts" SET "views" = (views + ?' . "\n" . '), "title" = ? WHERE "id" = ? AND "published_at" IS NULL');
         expect($q->params)->toBe([2, 'new', 1]);
         // @mago-expect analysis:invalid-argument
         expect(static fn() => $sql->update('posts', ['id' => 1], []))->toThrow(InvalidArgumentException::class);

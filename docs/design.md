@@ -7,11 +7,11 @@ PDO already executes native SQL well. kaly-db removes the repetitive prepare/bin
 ## Architecture
 
 - `Database`: wraps an existing PDO, resolves a factory on first use, or connects on first use from a DSN (`Database::connect()`). A returned handle is pinned even when validation rejects it; a factory that throws may be retried. One execution path for binding, fetching, mapping, top-level transactions and optional observation.
-- `Table`: the only common CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`. An optional explicit row mapper affects row reads only; writes remain arrays and criteria.
+- `Table`: the only common CRUD surface. A named table with no schema knowledge, identity, primary key or connection of its own. It builds SQL internally and executes it through `Database`. Reads accept associative equality criteria or one explicit `SqlFragment` predicate; writes remain array-only. An optional explicit row mapper affects row reads only; writes remain arrays and criteria.
 - `Postgres\PostgresTable`: a `Table` specialization for PostgreSQL capabilities whose guarantees cannot be emulated. It keeps the same connection, mapper and transaction context; `Database::postgres()->table()` centralizes the engine choice while `Table::postgres()` remains occasional explicit access. There is no driver hierarchy or automatic fallback.
 - `Parameter`, `ParameterEncoder`, `DateTimeEncoder`: explicit input conversion, including JSON bound as text. Driver output is left untouched.
 - `Row`: explicit output decoding for one associative PDO row, used by application or generated mappers. Column-aware failures distinguish missing columns, NULL and invalid representations; no reflection or automatic hydration.
-- `Sql`, `SqlFragment`: developer-written SQL expressions with bound positional values, accepted in insert/update values.
+- `Sql`, `SqlFragment`: developer-written SQL fragments with bound positional values, accepted in insert/update values and as read predicates. `Sql::and()`/`Sql::or()` only compose grouping and parameter order; they are not a predicate language.
 - `Kaly\Db\Internal`: implementation details, outside the compatibility promise.
 
 Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo\Sqlite`) remain reachable through `pdo()`. There is no generic driver interface mirroring PDO.
@@ -27,7 +27,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Binding | One explicit path; no SQL parsing, no automatic array expansion |
 | Script files | `executeScript()` takes SQL text only, with no path detection; `executeFile()` reads a trusted developer-controlled path as given (no base directory or sandbox) and delegates to it; missing/unreadable fails before connecting. File loading only, no migration bookkeeping |
 | Identifiers | Strict grammar, each part quoted separately; invalid input rejected, never sanitized |
-| Criteria | Equality, `AND`, `IS NULL` only; empty read criteria mean all rows; no fragments in `WHERE` helpers |
+| Criteria | Reads accept either equality/`AND`/`IS NULL` arrays or one trusted `SqlFragment` predicate after `WHERE`; empty array read criteria mean all rows. Writes remain array-only. There is no operator model, SQL parser or dialect translation; `Sql::and()`/`Sql::or()` compose fragments without understanding their contents |
 | Writes | Empty values or criteria fail; whole-table deletion is explicit `truncate()`; bulk updates go through native SQL; targeted PostgreSQL conflict operations live on `PostgresTable` rather than being emulated |
 | Native extensions | The common API covers contracts that can reasonably be shared; engine-specific capabilities are explicit specialized types, never hidden fallbacks or a generic capability system |
 | Transactions | Fail fast if one is active; same handle in the callback; no joining, retries or savepoints; MySQL `truncate()` is refused inside one because it commits implicitly |

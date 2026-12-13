@@ -11,7 +11,8 @@ use LogicException;
 use UnexpectedValueException;
 
 /**
- * Simple CRUD on a named table: AND-combined equality and IS NULL criteria.
+ * Simple CRUD on a named table. Reads accept AND-combined equality/IS NULL arrays
+ * or one explicit SQL predicate fragment; writes stay equality/IS NULL array-only.
  * Not a schema-aware repository or entity. Does not connect until an operation runs.
  * @template T
  */
@@ -47,13 +48,13 @@ readonly class Table
     }
 
     /**
-     * Rows matching equality and IS NULL criteria combined with AND. Empty criteria select all rows.
-     * Ordering is explicit: without `$orderBy`, the database chooses the order.
-     * @param array<string,mixed> $where
+     * Rows matching equality/IS NULL array criteria or one explicit SQL predicate fragment.
+     * Empty array criteria select all rows. Ordering is explicit: without `$orderBy`, the database chooses the order.
+     * @param array<string,mixed>|SqlFragment $where A fragment is the predicate without the WHERE keyword
      * @param array<string,string> $orderBy
      * @return list<T>
      */
-    public function fetchBy(array $where = [], array $orderBy = [], ?int $limit = null, int $offset = 0): array
+    public function fetchBy(array|SqlFragment $where = [], array $orderBy = [], ?int $limit = null, int $offset = 0): array
     {
         $query = $this->db->crudSql()->select($this->name, $where, $orderBy, $limit, $offset);
         if ($this->map === null) {
@@ -65,14 +66,14 @@ readonly class Table
     }
 
     /**
-     * First row matching equality and IS NULL criteria combined with AND, or null.
+     * First row matching equality/IS NULL array criteria or one explicit SQL predicate fragment, or null.
      * Does not prove uniqueness. Ordering is explicit: without `$orderBy`, first is database-defined.
      * A mapper returning null makes a present row indistinguishable from a missing row.
-     * @param array<string,mixed> $where
+     * @param array<string,mixed>|SqlFragment $where A fragment is the predicate without the WHERE keyword
      * @param array<string,string> $orderBy
      * @return T|null
      */
-    public function fetchOneBy(array $where, array $orderBy = []): mixed
+    public function fetchOneBy(array|SqlFragment $where, array $orderBy = []): mixed
     {
         $query = $this->db->crudSql()->select($this->name, $where, $orderBy, 1, 0);
         if ($this->map === null) {
@@ -155,10 +156,11 @@ readonly class Table
     }
 
     /**
-     * Count rows matching equality and IS NULL criteria combined with AND. Empty criteria count all rows.
-     * @param array<string,mixed> $where
+     * Count rows matching equality/IS NULL array criteria or one explicit SQL predicate fragment.
+     * Empty array criteria count all rows.
+     * @param array<string,mixed>|SqlFragment $where A fragment is the predicate without the WHERE keyword
      */
-    public function count(array $where = []): int
+    public function count(array|SqlFragment $where = []): int
     {
         $query = $this->db->crudSql()->count($this->name, $where);
         $value = $this->db->fetchValue($query->sql, $query->params);
@@ -172,10 +174,11 @@ readonly class Table
     }
 
     /**
-     * Whether a row matches equality and IS NULL criteria combined with AND. Empty criteria check the whole table.
-     * @param array<string,mixed> $where
+     * Whether a row matches equality/IS NULL array criteria or one explicit SQL predicate fragment.
+     * Empty array criteria check the whole table.
+     * @param array<string,mixed>|SqlFragment $where A fragment is the predicate without the WHERE keyword
      */
-    public function exists(array $where = []): bool
+    public function exists(array|SqlFragment $where = []): bool
     {
         $query = $this->db->crudSql()->exists($this->name, $where);
         return $this->db->fetchOne($query->sql, $query->params) !== null;
