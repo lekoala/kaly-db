@@ -64,6 +64,8 @@ $tests = [
         expect($table->fetchOneBy($fragment)['title'] ?? null)->toBe('first');
         expect($table->count(Sql::expr('published_at IS NULL')))->toBe(2);
         expect($table->count(Sql::expr('active = ? -- active rows', [true])))->toBe(1);
+        $injection = Sql::and(Sql::expr('views >= ?', [0]), Sql::expr('title = ?', ["first' OR '1'='1"]));
+        expect($table->count($injection))->toBe(0);
         $allViews = Sql::expr('views >= ?', [0]);
         expect($table->count($allViews))->toBe(2);
         expect($table->fetchBy($allViews, orderBy: ['id' => 'DESC'], limit: 1, offset: 1)[0]['title'] ?? null)->toBe('first');
