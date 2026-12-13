@@ -3,18 +3,18 @@ MAGO ?= vendor/bin/mago
 KALY_TESTS ?= vendor/bin/kaly-tests
 DOCKER_COMPOSE ?= docker compose -f compose.test.yml
 
-.PHONY: help install check test test-suite test-assertions test-no-assertions test-unit test-unit-no-assertions test-schema-blog test-schema-postgres test-dx026 format format-check lint analyze bench bench-provisioning example-blog example-typed-blog test-docker
+.PHONY: help install check test test-suite test-assertions test-no-assertions test-unit test-unit-no-assertions test-schema-blog test-schema-postgres test-dx026 format format-check lint analyze bench bench-provisioning example-blog example-typed-blog test-docker docker-down
 
 help:
-	@printf '%s\n' \
-		'make install              Install Composer dependencies' \
-		'make check                Run format/lint/analyze and unit tests' \
-		'make test                 Run format/lint/analyze and the default SQLite suite' \
-		'make test-suite           Run only kaly-tests with the default configuration' \
-		'make test-assertions      Run the default suite with zend.assertions=1' \
-		'make test-no-assertions   Run the default suite with zend.assertions=-1' \
-		'make test-docker          Run the disposable SQLite/PostgreSQL/MySQL matrix' \
-		'make format               Rewrite PHP files with Mago'
+	@echo make install              Install Composer dependencies
+	@echo make check                Run format/lint/analyze and unit tests
+	@echo make test                 Run format/lint/analyze and the default SQLite suite
+	@echo make test-suite           Run only kaly-tests with the default configuration
+	@echo make test-assertions      Run the default suite with zend.assertions=1
+	@echo make test-no-assertions   Run the default suite with zend.assertions=-1
+	@echo make test-docker          Run the disposable SQLite/PostgreSQL/MySQL matrix
+	@echo make docker-down          Stop the disposable Docker matrix services
+	@echo make format               Rewrite PHP files with Mago
 
 install:
 	composer install
@@ -73,4 +73,8 @@ example-typed-blog:
 	$(PHP) examples/typed-blog.php
 
 test-docker:
-	status=0; $(DOCKER_COMPOSE) run --rm --build php || status=$$?; $(DOCKER_COMPOSE) down >/dev/null 2>&1 || true; exit $$status
+	$(DOCKER_COMPOSE) run --rm --build php
+	$(DOCKER_COMPOSE) down
+
+docker-down:
+	$(DOCKER_COMPOSE) down

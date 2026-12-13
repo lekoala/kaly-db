@@ -404,6 +404,7 @@ make bench-provisioning # optional rebuild/copy/clone/reset measurements
 # Every engine (SQLite, PostgreSQL 18, MySQL 8.4) on PHP 8.4
 # Override with PHP_VERSION=8.5|8.6 and POSTGRES_VERSION=19
 make test-docker
+make docker-down  # cleanup if a failed matrix run left services up
 ```
 
 To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
