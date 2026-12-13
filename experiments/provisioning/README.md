@@ -5,7 +5,7 @@
 ```sh
 php experiments/provisioning/benchmark.php
 # or, with PostgreSQL configured:
-composer bench:provisioning
+make bench-provisioning
 ```
 
 Evidence captured on 2026-12-08 with PHP 8.4.15, PostgreSQL 18.7 in local disposable Docker and SQLite 3.45.2:

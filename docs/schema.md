@@ -107,16 +107,16 @@ The blog example under `tests/schema-blog` demonstrates the intended first testi
 Run:
 
 ```sh
-composer test:schema-blog
+make test-schema-blog
 
 # PostgreSQL template + per-worker clones, requires a disposable PostgreSQL database:
 export KALY_DB_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=kaly_test_admin'
 export KALY_DB_TEST_USER=postgres
 export KALY_DB_TEST_PASSWORD=...
-composer test:schema-postgres
+make test-schema-postgres
 ```
 
-The database name in `KALY_DB_TEST_DSN` must contain `test` unless `KALY_DB_TEST_ALLOW_DESTRUCTIVE=1` is set. Use a disposable server or database. No persistent inter-run cache is implemented; `composer bench:provisioning` measures whether one would be justified on a representative schema.
+The database name in `KALY_DB_TEST_DSN` must contain `test` unless `KALY_DB_TEST_ALLOW_DESTRUCTIVE=1` is set. Use a disposable server or database. No persistent inter-run cache is implemented; `make bench-provisioning` measures whether one would be justified on a representative schema.
 
 ## Independent verification
 

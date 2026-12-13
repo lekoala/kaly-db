@@ -40,7 +40,7 @@ Class metadata follows convention plus explicit exceptions. The default row clas
 
 ```sh
 php experiments/dx-026/generate.php
-composer test:dx026  # regenerate-and-diff check plus smoke verification
+make test-dx026  # regenerate-and-diff check plus smoke verification
 vendor/bin/mago analyze experiments/dx-026
 ```
 

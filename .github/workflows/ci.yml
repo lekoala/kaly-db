@@ -24,14 +24,17 @@ jobs:
           tools: composer:v2
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
-      - run: composer format:check
-      - run: composer mago:lint
-      - run: composer analyze
-      - run: composer test
-      - run: php -d zend.assertions=-1 vendor/bin/kaly-tests
-      - run: php examples/blog.php
-      - run: php examples/typed-blog.php
-      - run: composer test:dx026
+      - name: Install Make on Windows
+        if: runner.os == 'Windows'
+        run: choco install make --no-progress -y
+      - run: make format-check
+      - run: make lint
+      - run: make analyze
+      - run: make test-suite
+      - run: make test-no-assertions
+      - run: make example-blog
+      - run: make example-typed-blog
+      - run: make test-dx026
   servers:
     strategy:
       fail-fast: false
@@ -81,11 +84,11 @@ jobs:
         env:
           KALY_DB_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=kaly_test'
         run: |
-          php -d zend.assertions=1 vendor/bin/kaly-tests
-          php -d zend.assertions=-1 vendor/bin/kaly-tests
+          make test-assertions
+          make test-no-assertions
       - name: MySQL integration
         env:
           KALY_DB_TEST_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=kaly_test;charset=utf8mb4'
         run: |
-          php -d zend.assertions=1 vendor/bin/kaly-tests
-          php -d zend.assertions=-1 vendor/bin/kaly-tests
+          make test-assertions
+          make test-no-assertions
