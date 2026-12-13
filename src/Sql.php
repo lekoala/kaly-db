@@ -46,10 +46,16 @@ final class Sql
         $sql = [];
         $params = [];
         foreach ($parts as $part) {
-            $sql[] = '(' . $part->sql . ')';
+            $sql[] = self::group($part->sql);
             array_push($params, ...$part->params);
         }
 
         return new SqlFragment(implode(' ' . $operator . ' ', $sql), $params);
+    }
+
+    private static function group(string $sql): string
+    {
+        $lineComment = preg_match('/(?:--|#)[^\r\n]*\z/', $sql) === 1;
+        return '(' . $sql . ($lineComment ? "\n" : '') . ')';
     }
 }

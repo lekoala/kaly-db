@@ -50,6 +50,8 @@ return [
         expect($sql->exists('posts', $where)->sql)
             ->toBe('SELECT 1 FROM "posts" WHERE (tenant = ? AND (name LIKE ? OR email LIKE ?)) LIMIT 1');
         expect(static fn() => $sql->count('posts', Sql::expr('WHERE id = 1')))->toThrow(InvalidArgumentException::class);
+        $commented = Sql::expr('tenant = ? -- tenant scope', [7]);
+        expect($sql->count('posts', $commented)->sql)->toBe("SELECT COUNT(*) FROM \"posts\" WHERE (tenant = ? -- tenant scope\n)");
     }),
     test('Sql and/or compose grouping and positional parameter order', static function (): void {
         $where = Sql::and(Sql::expr('tenant = ?', [7]), Sql::or(Sql::expr('name LIKE ?', ['a%']), Sql::expr('email LIKE ?', ['a%'])));
@@ -58,6 +60,9 @@ return [
         $parameterless = Sql::and(Sql::expr('published_at IS NULL'));
         expect($parameterless->sql)->toBe('(published_at IS NULL)');
         expect($parameterless->params)->toBe([]);
+        $commented = Sql::and(Sql::expr('tenant = ? -- tenant scope', [7]), Sql::expr('active = ?', [true]));
+        expect($commented->sql)->toBe("(tenant = ? -- tenant scope\n) AND (active = ?)");
+        expect($commented->params)->toBe([7, true]);
         expect(Sql::and(...))->toThrow(InvalidArgumentException::class);
         expect(Sql::or(...))->toThrow(InvalidArgumentException::class);
     }),

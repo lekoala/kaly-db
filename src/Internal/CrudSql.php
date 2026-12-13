@@ -184,7 +184,7 @@ final readonly class CrudSql
             if (preg_match('/\Awhere\b/i', $predicate) === 1) {
                 throw new InvalidArgumentException('SQL criteria fragments expect a predicate without the WHERE keyword');
             }
-            return ['sql' => ' WHERE (' . $predicate . ')', 'params' => $where->params];
+            return ['sql' => ' WHERE ' . self::group($predicate), 'params' => $where->params];
         }
         if ($where === []) {
             return ['sql' => '', 'params' => []];
@@ -208,6 +208,12 @@ final readonly class CrudSql
         return ['sql' => ' WHERE ' . implode(' AND ', $parts), 'params' => $params];
     }
 
+    private static function group(string $sql): string
+    {
+        $lineComment = preg_match('/(?:--|#)[^\r\n]*\z/', $sql) === 1;
+        return '(' . $sql . ($lineComment ? "\n" : '') . ')';
+    }
+
     public function column(int|string $column): string
     {
         if (!is_string($column)) {
@@ -225,7 +231,7 @@ final readonly class CrudSql
             foreach ($value->params as $param) {
                 $params[] = $param;
             }
-            return '(' . $value->sql . ')';
+            return self::group($value->sql);
         }
         $params[] = $value;
         return '?';
