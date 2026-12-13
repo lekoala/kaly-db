@@ -4,6 +4,8 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-13
+
 - `Row` decodes one associative PDO row through explicit typed accessors (`int`, `string`, `bool`, finite `float` with underflow detection, exact `decimal`, JSON object/list with out-of-range integers as strings, offset-aware `dateTime`, backed `enum` and nullable variants). It distinguishes missing columns, NULL and invalid representations with column-aware failures, without reflection or automatic hydration. JSON shape diagnostics distinguish valid object/list mismatches from malformed JSON and point to the complementary accessor.
 - `Table` is generic over its read row type and accepts an explicit table-level mapper through `Database::table(..., map: ...)`; unmapped tables still return associative PDO rows and writes remain array-based.
 - `Table::fetchBy()`, `fetchOneBy()`, `exists()` and `count()` accept either associative equality/`IS NULL` criteria or one trusted positional `SqlFragment` predicate without the `WHERE` keyword. Writes intentionally remain array-only; joins, subqueries, aggregations and complex writes stay native SQL.
@@ -22,6 +24,7 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 - Runtime hardening after audit: table names validate before connection, malformed insert batches and encoder lists fail with `InvalidArgumentException`, custom encoders can override backed-enum fallback encoding, closed LOB streams are rejected when bound, cursor-close failures no longer mask operation failures, failed rollbacks poison the `Database` instance, and query timings exclude lazy connection resolution.
 - `Database::connect()` now rejects an explicit PDO error mode other than `ERRMODE_EXCEPTION` immediately.
 - CI runs PostgreSQL/MySQL integrations with assertions enabled and disabled, and smoke-runs `examples/blog.php` in SQLite jobs.
+- Development tasks move from Composer scripts to the root `Makefile`; Composer remains responsible for dependency installation and autoloading. The executable test dependency uses the stable `lekoala/kaly-tests` `^0.14` release line instead of `dev-main`.
 - No runtime dependency changes.
 
 ## 0.1.0

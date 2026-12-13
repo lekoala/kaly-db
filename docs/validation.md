@@ -1,6 +1,6 @@
 # Test matrix
 
-Kaly Tests `dev-main` (commit `eea07da`) was validated on 2026-12-07 with `docker compose -f compose.test.yml run --rm --build php` on Windows 11. The matrix uses the official PHP CLI images, PostgreSQL 18 and MySQL 8.4 with data in tmpfs. The fixture uses native prepares on PostgreSQL and MySQL.
+The development dependency is the stable Kaly Tests `^0.14` release line, and development tasks are exposed through the Makefile. The matrix below was originally validated with Kaly Tests `dev-main` (commit `eea07da`) on 2026-12-07 using `docker compose -f compose.test.yml run --rm --build php` on Windows 11. The PHP 8.4, PostgreSQL 18 and MySQL 8.4 disposable-engine matrix was rerun with Kaly Tests 0.14.0 through `make test-docker` on 2026-12-13 before the 0.2.0 release. The matrix uses the official PHP CLI images, PostgreSQL 18 and MySQL 8.4 with data in tmpfs. The fixture uses native prepares on PostgreSQL and MySQL.
 
 | Check | Result |
 |---|---|
