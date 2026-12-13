@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Db;
 
 use InvalidArgumentException;
+use Kaly\Db\Internal\SqlGrouping;
 
 final class Sql
 {
@@ -46,16 +47,10 @@ final class Sql
         $sql = [];
         $params = [];
         foreach ($parts as $part) {
-            $sql[] = self::group($part->sql);
+            $sql[] = SqlGrouping::parenthesize($part->sql);
             array_push($params, ...$part->params);
         }
 
         return new SqlFragment(implode(' ' . $operator . ' ', $sql), $params);
-    }
-
-    private static function group(string $sql): string
-    {
-        $lineComment = preg_match('/(?:--|#)[^\r\n]*\z/', $sql) === 1;
-        return '(' . $sql . ($lineComment ? "\n" : '') . ')';
     }
 }

@@ -56,7 +56,7 @@ $tests = [
         expect($table->count(['published_at' => null]))->toBe(2);
         $fragment = Sql::and(
             Sql::expr('active = ?', [true]),
-            Sql::or(Sql::expr('title LIKE ?', ['first%']), Sql::expr('title LIKE ?', ['missing%'])),
+            Sql::or(Sql::expr('title LIKE ?', ['first%']), Sql::expr('title = ?', ["O'Reilly"])),
             Sql::expr('views BETWEEN ? AND ?', [0, 0]),
         );
         expect($table->count($fragment))->toBe(1);

@@ -159,9 +159,10 @@ use Kaly\Db\Sql;
 
 $conditions = [Sql::expr('tenant = ?', [$tenant])];
 if ($search !== '') {
+    $pattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
     $conditions[] = Sql::or(
-        Sql::expr("name LIKE ? ESCAPE '\\'", [$search]),
-        Sql::expr("email LIKE ? ESCAPE '\\'", [$search]),
+        Sql::expr("name LIKE ? ESCAPE '!'", [$pattern]),
+        Sql::expr("email LIKE ? ESCAPE '!'", [$pattern]),
     );
 }
 

@@ -31,7 +31,9 @@ return [
         );
         expect($q->sql)
             ->toBe(
-                'INSERT INTO "public"."tags" ("tenant_id", "name", "created_at", "label") VALUES (?, ?, (CURRENT_TIMESTAMP), ?) '
+                'INSERT INTO "public"."tags" ("tenant_id", "name", "created_at", "label") VALUES (?, ?, (CURRENT_TIMESTAMP'
+                . "\n"
+                . '), ?) '
                 . 'ON CONFLICT ("tenant_id", "name") DO SELECT RETURNING *',
             );
         expect($q->params)->toBe([7, 'php', 'PHP']);
@@ -51,7 +53,9 @@ return [
         expect($q->sql)
             ->toBe(
                 'INSERT INTO "public"."external_products" ("external_id", "name", "price", "created_at", "updated_at") '
-                . 'VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP)) ON CONFLICT ("external_id") DO UPDATE SET '
+                . 'VALUES (?, ?, ?, ?, (CURRENT_TIMESTAMP'
+                . "\n"
+                . ')) ON CONFLICT ("external_id") DO UPDATE SET '
                 . '"name" = EXCLUDED."name", "price" = EXCLUDED."price", "updated_at" = EXCLUDED."updated_at"',
             );
         expect($q->params)->toBe(['x', 'Product', '10.00', 'initial']);
