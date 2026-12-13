@@ -10,7 +10,7 @@ Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` b
 
 1. Start with a concrete use case and its desired calling code. Prefer the shortest explicit API that solves it. Compare against plain PDO.
 2. Add or refine a small contract and a focused test, then implement the minimum. Avoid abstractions in anticipation of unrelated features.
-3. Run the fastest local loop (`composer test:unit`), then actual driver integrations for touched behavior. Do not substitute SQLite for PostgreSQL semantics. Run with `zend.assertions=-1` as well. Keep failing/skipped cases explicit.
+3. Run the fastest local loop (`make test-unit`), then actual driver integrations for touched behavior. Do not substitute SQLite for PostgreSQL semantics. Run with `zend.assertions=-1` as well. Keep failing/skipped cases explicit.
 4. Measure when claiming a performance improvement. Report command, environment, actual numbers and remaining gaps. Never treat a mock or a generated SQL string as proof of DB behavior.
 5. Document public behavior changes and migration impact. Keep code, examples and docs in sync. Do not publish, tag, change external repos or alter dependency contracts without explicit approval.
 
@@ -29,7 +29,7 @@ Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` b
 
 ## Work plan (not all at once)
 
-**P0 — Validate the runtime (done for 0.1).** Run real driver suites, lint, test assertions disabled. Review exception/cleanup paths and API surface. Static analysis is Mago only (no PHPStan), pinned in `composer.json` and configured like the Kaly framework in `mago.toml`; `composer check` must stay clean and `tests/types.php` guards return-type inference. Use Kaly Tests for executable tests.
+**P0 — Validate the runtime (done for 0.1).** Run real driver suites, lint, test assertions disabled. Review exception/cleanup paths and API surface. Static analysis is Mago only (no PHPStan), pinned in `composer.json` and configured like the Kaly framework in `mago.toml`; `make check` must stay clean and `tests/types.php` guards return-type inference. Use the stable Kaly Tests release declared in `composer.json` for executable tests.
 
 **P1 — Consumer trials (two separate experiments).** A small SQLite app or the Kaly blog validates CRUD ergonomics and boilerplate reduction. The kaly-tasks PDO adapter validates transactions, robustness, binding and multi-engine behavior; it may not shrink much code, which is not by itself a failure. Docs are consolidated, not extended, until these trials report. Preserve queue ports and its dynamic resolver/transaction guarantees. Compare calling code and complexity; test against SQLite, MySQL and PostgreSQL. Reconsider duplicate facade methods, encoders and scalar contracts based on actual use. No comparative benchmark gate: the wrapper is a thin layer over PDO and its measured overhead is already recorded. Measure again only if a change adds work on the execution path or a consumer reports a cost.
 
@@ -50,16 +50,16 @@ Do not turn the roadmap into an automatic feature backlog. Widening P2 beyond th
 
 ## Testing
 
-- `composer test:unit` (pure contracts and PDO doubles)
-- `composer test:schema-blog` (schema catalog construction; PostgreSQL cases skip explicitly without a DSN)
-- `composer test:schema-postgres` (template plus per-worker PostgreSQL clones; requires disposable PostgreSQL env)
-- `composer bench:provisioning` (optional rebuild/copy/clone/reset measurements)
-- `php -d zend.assertions=-1 vendor/bin/kaly-tests --tests=tests/unit`
-- `KALY_DB_REQUIRE_DRIVER=1 composer test` (SQLite by default)
-- `docker compose -f compose.test.yml run --rm --build php` runs every engine on PHP 8.4 with PostgreSQL 18 (`PHP_VERSION=8.5|8.6`, `POSTGRES_VERSION=19` to override).
-- `composer check` (Mago format/lint/analyze, unit tests)
+- `make test-unit` (pure contracts and PDO doubles)
+- `make test-schema-blog` (schema catalog construction; PostgreSQL cases skip explicitly without a DSN)
+- `make test-schema-postgres` (template plus per-worker PostgreSQL clones; requires disposable PostgreSQL env)
+- `make bench-provisioning` (optional rebuild/copy/clone/reset measurements)
+- `make test-unit-no-assertions`
+- `KALY_DB_REQUIRE_DRIVER=1 make test-suite` (SQLite by default)
+- `make test-docker` runs every engine on PHP 8.4 with PostgreSQL 18 (`PHP_VERSION=8.5|8.6`, `POSTGRES_VERSION=19` to override).
+- `make check` (Mago format/lint/analyze, unit tests)
 - `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER`, `KALY_DB_TEST_PASSWORD` for other engines. Use disposable DBs; no destructive test reset of a user's schema.
-- `composer bench` (optional; real SQLite needed). Never claim a benchmark without running it.
+- `make bench` (optional; real SQLite needed). Never claim a benchmark without running it.
 - `PHP_VERSION=8.4|8.5 docker compose -f benchmarks/streaming/compose.yml run --rm --build php` reproduces the large-results and PHP 8.5 spike (`docs/streaming.md`). Measure memory as process RSS, not `memory_get_peak_usage()`.
 - CI must fail on a missing expected driver. Include real engine evidence for binding, nulls, transaction and mutation changes.
 

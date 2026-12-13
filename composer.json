@@ -9,27 +9,13 @@
     },
     "require-dev": {
         "carthage-software/mago": "1.65.1",
-        "lekoala/kaly-tests": "dev-main"
+        "lekoala/kaly-tests": "^0.14"
     },
     "autoload": {
         "psr-4": { "Kaly\\Db\\": "src/" }
     },
     "autoload-dev": {
         "psr-4": { "Kaly\\Db\\Tests\\": "tests/" }
-    },
-    "scripts": {
-        "test": "@php vendor/bin/kaly-tests",
-        "test:unit": "@test --tests=tests/unit",
-        "test:schema-blog": "@test --tests=tests/schema-blog",
-        "test:schema-postgres": "@php scripts/test-blog-postgres.php",
-        "test:dx026": ["@php experiments/dx-026/generate.php --check", "@php experiments/dx-026/verify.php"],
-        "bench": "@php benchmarks/boot.php",
-        "bench:provisioning": "@php experiments/provisioning/benchmark.php",
-        "mago:lint": "mago lint --minimum-report-level warning",
-        "analyze": "mago analyze",
-        "format:check": "mago fmt --check",
-        "fmt": "mago fmt",
-        "check": ["@format:check", "@mago:lint", "@analyze", "@test:unit"]
     },
     "config": {
         "sort-packages": true,

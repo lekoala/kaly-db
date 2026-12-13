@@ -393,17 +393,18 @@ See the [schema catalog guide](docs/schema.md), the executable blog example unde
 ## Development
 
 ```sh
-composer test:unit   # no database needed
-composer test        # SQLite in memory, including schema-blog SQLite cases
-composer test:schema-blog       # schema construction tests; PostgreSQL cases skip without a DSN
-composer test:schema-postgres   # PostgreSQL template + worker clones, requires disposable env
-composer check       # Mago format, lint and analysis, then unit tests
-composer bench:provisioning     # optional rebuild/copy/clone/reset measurements
+make test-unit          # no database needed
+make test               # format/lint/analyze plus SQLite in memory, including schema-blog SQLite cases
+make test-suite         # test suite only
+make test-schema-blog   # schema construction tests; PostgreSQL cases skip without a DSN
+make test-schema-postgres  # PostgreSQL template + worker clones, requires disposable env
+make check              # Mago format, lint and analysis, then unit tests
+make bench-provisioning # optional rebuild/copy/clone/reset measurements
 
 # Every engine (SQLite, PostgreSQL 18, MySQL 8.4) on PHP 8.4
 # Override with PHP_VERSION=8.5|8.6 and POSTGRES_VERSION=19
-docker compose -f compose.test.yml run --rm --build php
-docker compose -f compose.test.yml down
+make test-docker
+make docker-down  # cleanup if a failed matrix run left services up
 ```
 
 To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
