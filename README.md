@@ -370,6 +370,40 @@ Commits when the callback returns, rolls back and rethrows when it throws. If th
 
 Kept intentionally simple: one top-level transaction at a time. Starting one inside another throws; there are no hidden savepoints or retries. Do not commit or roll back yourself inside the callback, and do not return a generator from it (rejected and rolled back, since it would run after commit). Some engines commit implicitly on DDL.
 
+### Explicit nested transaction scopes
+
+`Database::transactional()` still refuses nesting. When an application service must compose correctly both as a top-level transaction and inside a caller-owned transaction, opt in to that lifecycle explicitly with `TransactionManager`:
+
+```php
+use Kaly\Db\TransactionManager;
+
+$transactions = new TransactionManager($db);
+
+$orderId = $transactions->transactional(function (Database $tx) use ($transactions): int {
+    // Inside an owned transaction this operation uses a savepoint.
+    $transactions->transactional(function (Database $tx): void {
+        $tx->execute('UPDATE stock SET reserved = reserved + 1 WHERE product_id = 1');
+    });
+
+    return (int) $tx->fetchValue('INSERT INTO orders (status) VALUES (?) RETURNING id', ['pending']);
+});
+```
+
+The manager owns one pinned connection and a strict LIFO scope stack. At depth zero, `transactional()` uses `BEGIN`/`COMMIT`/`ROLLBACK`; inside an owned transaction it creates and releases a generated savepoint. A nested failure rolls back only that savepoint when the engine supports it, so PostgreSQL can recover from an aborted transaction state without committing the outer scope. A nested success never commits the outer transaction.
+
+Test harnesses and other lifecycle owners can open the outer scope explicitly:
+
+```php
+$transactions->begin();
+$transactions->createSavepoint('scenario');
+// ...
+$transactions->rollbackToSavepoint('scenario');
+$transactions->releaseSavepoint('scenario');
+$transactions->rollBack();
+```
+
+Manual savepoints must be released in reverse creation order. This is deliberate scope ownership, not a hidden join: a transaction already opened directly through PDO is refused. Direct PDO use can still bypass the manager; keep transaction control in the manager. DDL implicit commits, sequences, other connections and engine-specific rollback behavior remain outside its portability promise. If transaction cleanup fails, the manager is poisoned rather than silently reusing uncertain state.
+
 A `Database` holds one connection and is meant for sequential use. Use separate instances for concurrent work (Fibers, async).
 
 ## Observing queries

@@ -15,6 +15,7 @@ use Kaly\Db\Postgres\PostgresTable;
 use Kaly\Db\Row;
 use Kaly\Db\Sql;
 use Kaly\Db\Table;
+use Kaly\Db\TransactionManager;
 
 final readonly class Post
 {
@@ -94,6 +95,11 @@ function rawIterate(Database $db): Generator
 function transactionResult(Database $db): int
 {
     return $db->transactional(static fn(Database $tx): int => $tx->execute('DELETE FROM posts WHERE id = ?', [1]));
+}
+
+function managedTransactionResult(TransactionManager $transactions): int
+{
+    return $transactions->transactional(static fn(Database $tx): int => $tx->execute('DELETE FROM posts WHERE id = ?', [1]));
 }
 
 /**

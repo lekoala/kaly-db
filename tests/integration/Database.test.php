@@ -8,6 +8,7 @@ use Kaly\Db\Row;
 use Kaly\Db\Sql;
 use Kaly\Db\Table;
 use Kaly\Db\Tests\DatabaseFixture;
+use Kaly\Db\TransactionManager;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\skip;
@@ -296,6 +297,60 @@ $tests = [
         }))
             ->toThrow(PDOException::class);
         expect($table->count())->toBe(1);
+    }),
+    test('transaction manager composes nested successes and failures', static function (DatabaseFixture $fixture): void {
+        $table = $fixture->table;
+        $manager = new TransactionManager($fixture->db);
+
+        $manager->transactional(static function () use ($table, $manager): void {
+            $table->insert(['id' => 3, 'title' => 'outer', 'active' => true, 'views' => 0]);
+            try {
+                $manager->transactional(static function () use ($table): void {
+                    $table->delete(['id' => 1]);
+                    throw new DomainException('nested failure');
+                });
+            } catch (DomainException) {
+                // The nested scope is rolled back; the outer scope continues.
+            }
+            $table->insert(['id' => 4, 'title' => 'after nested failure', 'active' => true, 'views' => 0]);
+        });
+
+        expect($table->count())->toBe(4);
+        expect($table->exists(['id' => 1]))->toBe(true);
+        expect($table->exists(['id' => 3]))->toBe(true);
+        expect($table->exists(['id' => 4]))->toBe(true);
+    }),
+    test('transaction manager outer rollback discards nested committed scopes', static function (DatabaseFixture $fixture): void {
+        $table = $fixture->table;
+        $manager = new TransactionManager($fixture->db);
+
+        $manager->begin();
+        $table->insert(['id' => 3, 'title' => 'outer', 'active' => true, 'views' => 0]);
+        $manager->transactional(static function () use ($table): void {
+            $table->insert(['id' => 4, 'title' => 'nested', 'active' => true, 'views' => 0]);
+        });
+        expect($table->count())->toBe(4);
+        $manager->rollBack();
+
+        expect($table->count())->toBe(2);
+        expect($manager->depth())->toBe(0);
+    }),
+    test('postgresql recovers a SQL error by rolling back a nested savepoint', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql') {
+            skip('PostgreSQL aborted-transaction recovery contract');
+        }
+        $db = $fixture->db;
+        $manager = new TransactionManager($db);
+        $manager->begin();
+
+        expect(static fn() => $manager->transactional(static function () use ($db): void {
+            $db->execute('SELECT definitely_missing_column');
+        }))
+            ->toThrow(PDOException::class);
+
+        expect((int) $db->fetchValue('SELECT 1'))->toBe(1);
+        expect($manager->depth())->toBe(1);
+        $manager->rollBack();
     }),
     test('iterate fails on call and transaction refuses an unconsumed iterator', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;

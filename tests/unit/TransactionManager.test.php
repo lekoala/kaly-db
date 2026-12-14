@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+use Kaly\Db\Database;
+use Kaly\Db\TransactionManager;
+
+use function Kaly\Tests\expect;
+use function Kaly\Tests\test;
+
+final class TransactionManagerPdo extends PDO
+{
+    public bool $active = false;
+    /** @var list<string> */
+    public array $scripts = [];
+    public bool $failExec = false;
+
+    public function __construct() {}
+
+    public function getAttribute(int $attribute): mixed
+    {
+        return $attribute === PDO::ATTR_ERRMODE ? PDO::ERRMODE_EXCEPTION : 'sqlite';
+    }
+
+    public function exec(string $statement): int|false
+    {
+        $this->scripts[] = $statement;
+        if ($this->failExec) {
+            throw new PDOException('transaction SQL failed');
+        }
+        return 0;
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->active;
+    }
+
+    public function beginTransaction(): bool
+    {
+        return $this->active = true;
+    }
+
+    public function commit(): bool
+    {
+        $this->active = false;
+        return true;
+    }
+
+    public function rollBack(): bool
+    {
+        $this->active = false;
+        return true;
+    }
+}
+
+return [
+    test('manager owns a top-level transaction', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $result = $manager->transactional(static function () use ($manager): int {
+            expect($manager->depth())->toBe(1);
+            return 8;
+        });
+        expect($result)->toBe(8);
+        expect($manager->depth())->toBe(0);
+        expect($pdo->active)->toBe(false);
+        expect($pdo->scripts)->toBe([]);
+    }),
+
+    test('nested operations use generated LIFO savepoints', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $manager->transactional(static function () use ($manager): void {
+            expect($manager->depth())->toBe(2);
+            $manager->transactional(static function () use ($manager): void {
+                expect($manager->depth())->toBe(3);
+            });
+            expect($manager->depth())->toBe(2);
+        });
+        expect($manager->depth())->toBe(1);
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT kaly_sp_1',
+            'SAVEPOINT kaly_sp_2',
+            'RELEASE SAVEPOINT kaly_sp_2',
+            'RELEASE SAVEPOINT kaly_sp_1',
+        ]);
+        $manager->rollBack();
+        expect($pdo->active)->toBe(false);
+    }),
+
+    test('a failed nested operation rolls back and releases only its savepoint', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $failure = new DomainException('inner failure');
+        try {
+            $manager->transactional(static function () use ($failure): void {
+                throw $failure;
+            });
+        } catch (Throwable $actual) {
+            expect($actual)->toBe($failure);
+        }
+        expect($manager->depth())->toBe(1);
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT kaly_sp_1',
+            'ROLLBACK TO SAVEPOINT kaly_sp_1',
+            'RELEASE SAVEPOINT kaly_sp_1',
+        ]);
+        expect($pdo->active)->toBe(true);
+        $manager->rollBack();
+    }),
+
+    test('manual savepoints are validated as a LIFO stack', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        expect(static fn() => $manager->createSavepoint('case'))->toThrow(LogicException::class);
+        $manager->begin();
+        $manager->createSavepoint('outer_case');
+        $manager->createSavepoint('inner_case');
+        expect(static fn() => $manager->rollbackToSavepoint('outer_case'))->toThrow(LogicException::class);
+        expect(static fn() => $manager->releaseSavepoint('outer_case'))->toThrow(LogicException::class);
+        $manager->rollbackToSavepoint('inner_case');
+        $manager->releaseSavepoint('inner_case');
+        $manager->releaseSavepoint('outer_case');
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT outer_case',
+            'SAVEPOINT inner_case',
+            'ROLLBACK TO SAVEPOINT inner_case',
+            'RELEASE SAVEPOINT inner_case',
+            'RELEASE SAVEPOINT outer_case',
+        ]);
+        expect(static fn() => $manager->createSavepoint('bad-name'))->toThrow(LogicException::class);
+        $manager->rollBack();
+    }),
+
+    test('an unowned transaction is refused and cleanup failure poisons the manager', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $pdo->active = true;
+        $manager = new TransactionManager(new Database($pdo));
+        expect($manager->begin(...))->toThrow(LogicException::class);
+
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $pdo->failExec = true;
+        expect(static fn() => $manager->createSavepoint('case'))->toThrow(PDOException::class);
+        expect(static fn() => $manager->transactional(static fn() => null))->toThrow(LogicException::class);
+    }),
+];
