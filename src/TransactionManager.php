@@ -85,7 +85,10 @@ final class TransactionManager
         if (!$this->transactionOwned) {
             throw new LogicException('Cannot create a savepoint outside an owned transaction');
         }
-        $this->execTransactionSql('SAVEPOINT ' . $name);
+        if (in_array($name, $this->savepoints, true)) {
+            throw new LogicException('Savepoint is already open: ' . $name);
+        }
+        $this->execTransactionSql('SAVEPOINT ' . $this->savepointSqlName($name));
         $this->savepoints[] = $name;
     }
 
@@ -97,7 +100,7 @@ final class TransactionManager
     {
         $this->assertUsable();
         $this->assertCurrentSavepoint($name);
-        $this->execTransactionSql('ROLLBACK TO SAVEPOINT ' . $name);
+        $this->execTransactionSql('ROLLBACK TO SAVEPOINT ' . $this->savepointSqlName($name));
     }
 
     /** Release the innermost savepoint after its work or rollback is complete. */
@@ -105,7 +108,7 @@ final class TransactionManager
     {
         $this->assertUsable();
         $this->assertCurrentSavepoint($name);
-        $this->execTransactionSql('RELEASE SAVEPOINT ' . $name);
+        $this->execTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName($name));
         array_pop($this->savepoints);
     }
 
@@ -157,7 +160,7 @@ final class TransactionManager
 
         if ($nested) {
             try {
-                $this->executeTransactionSql('RELEASE SAVEPOINT ' . (string) $savepoint);
+                $this->executeTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName((string) $savepoint));
                 array_pop($this->savepoints);
             } catch (Throwable $finalizationError) {
                 $this->cleanupFailedNestedScope($savepoint);
@@ -223,8 +226,8 @@ final class TransactionManager
                 $this->poisoned = true;
                 return;
             }
-            $this->executeTransactionSql('ROLLBACK TO SAVEPOINT ' . $savepoint);
-            $this->executeTransactionSql('RELEASE SAVEPOINT ' . $savepoint);
+            $this->executeTransactionSql('ROLLBACK TO SAVEPOINT ' . $this->savepointSqlName($savepoint));
+            $this->executeTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName($savepoint));
             array_pop($this->savepoints);
         } catch (Throwable) {
             $this->poisoned = true;
@@ -288,5 +291,11 @@ final class TransactionManager
         if ($this->pdo()->exec($sql) === false) {
             throw new RuntimeException('Transaction SQL failed: ' . $sql);
         }
+    }
+
+    private function savepointSqlName(string $name): string
+    {
+        $quote = $this->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? '`' : '"';
+        return $quote . $name . $quote;
     }
 }

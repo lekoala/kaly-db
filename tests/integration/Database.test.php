@@ -381,6 +381,16 @@ $tests = [
         $manager->begin();
         $manager->rollBack();
     }),
+    test('transaction manager quotes a keyword-shaped manual savepoint', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        $manager->createSavepoint('order');
+        $fixture->table->insert(['id' => 3, 'title' => 'savepoint rollback', 'active' => true, 'views' => 0]);
+        $manager->rollbackToSavepoint('order');
+        $manager->releaseSavepoint('order');
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        $manager->rollBack();
+    }),
     test('iterate fails on call and transaction refuses an unconsumed iterator', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $table = $fixture->table;

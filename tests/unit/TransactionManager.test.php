@@ -87,10 +87,10 @@ return [
         });
         expect($manager->depth())->toBe(1);
         expect($pdo->scripts)->toBe([
-            'SAVEPOINT kaly_sp_1',
-            'SAVEPOINT kaly_sp_2',
-            'RELEASE SAVEPOINT kaly_sp_2',
-            'RELEASE SAVEPOINT kaly_sp_1',
+            'SAVEPOINT "kaly_sp_1"',
+            'SAVEPOINT "kaly_sp_2"',
+            'RELEASE SAVEPOINT "kaly_sp_2"',
+            'RELEASE SAVEPOINT "kaly_sp_1"',
         ]);
         $manager->rollBack();
         expect($pdo->active)->toBe(false);
@@ -110,9 +110,9 @@ return [
         }
         expect($manager->depth())->toBe(1);
         expect($pdo->scripts)->toBe([
-            'SAVEPOINT kaly_sp_1',
-            'ROLLBACK TO SAVEPOINT kaly_sp_1',
-            'RELEASE SAVEPOINT kaly_sp_1',
+            'SAVEPOINT "kaly_sp_1"',
+            'ROLLBACK TO SAVEPOINT "kaly_sp_1"',
+            'RELEASE SAVEPOINT "kaly_sp_1"',
         ]);
         expect($pdo->active)->toBe(true);
         $manager->rollBack();
@@ -131,11 +131,11 @@ return [
         $manager->releaseSavepoint('inner_case');
         $manager->releaseSavepoint('outer_case');
         expect($pdo->scripts)->toBe([
-            'SAVEPOINT outer_case',
-            'SAVEPOINT inner_case',
-            'ROLLBACK TO SAVEPOINT inner_case',
-            'RELEASE SAVEPOINT inner_case',
-            'RELEASE SAVEPOINT outer_case',
+            'SAVEPOINT "outer_case"',
+            'SAVEPOINT "inner_case"',
+            'ROLLBACK TO SAVEPOINT "inner_case"',
+            'RELEASE SAVEPOINT "inner_case"',
+            'RELEASE SAVEPOINT "outer_case"',
         ]);
         expect(static fn() => $manager->createSavepoint('bad-name'))->toThrow(LogicException::class);
         $manager->rollBack();
@@ -169,7 +169,7 @@ return [
         }
         expect($pdo->active)->toBe(false);
         expect($manager->depth())->toBe(0);
-        expect($pdo->scripts)->toBe(['SAVEPOINT manual_case']);
+        expect($pdo->scripts)->toBe(['SAVEPOINT "manual_case"']);
 
         $manager->begin();
         $manager->rollBack();
@@ -179,15 +179,26 @@ return [
         $pdo = new TransactionManagerPdo();
         $manager = new TransactionManager(new Database($pdo));
         $manager->begin();
-        $pdo->failNextExec = 'RELEASE SAVEPOINT kaly_sp_1';
+        $pdo->failNextExec = 'RELEASE SAVEPOINT "kaly_sp_1"';
         expect(static fn() => $manager->transactional(static fn() => null))->toThrow(PDOException::class);
         expect($manager->depth())->toBe(1);
         expect($pdo->scripts)->toBe([
-            'SAVEPOINT kaly_sp_1',
-            'RELEASE SAVEPOINT kaly_sp_1',
-            'ROLLBACK TO SAVEPOINT kaly_sp_1',
-            'RELEASE SAVEPOINT kaly_sp_1',
+            'SAVEPOINT "kaly_sp_1"',
+            'RELEASE SAVEPOINT "kaly_sp_1"',
+            'ROLLBACK TO SAVEPOINT "kaly_sp_1"',
+            'RELEASE SAVEPOINT "kaly_sp_1"',
         ]);
+        $manager->rollBack();
+    }),
+
+    test('duplicate open savepoints are rejected and keywords are quoted', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $manager->createSavepoint('order');
+        expect(static fn() => $manager->createSavepoint('order'))->toThrow(LogicException::class);
+        expect($pdo->scripts)->toBe(['SAVEPOINT "order"']);
+        $manager->releaseSavepoint('order');
         $manager->rollBack();
     }),
 
