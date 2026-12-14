@@ -191,6 +191,25 @@ return [
         $manager->rollBack();
     }),
 
+    test('a callback cannot leave manual savepoints open inside a nested scope', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        expect(static fn() => $manager->transactional(static function () use ($manager): void {
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($manager->depth())->toBe(1);
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT "kaly_sp_1"',
+            'SAVEPOINT "manual_case"',
+            'ROLLBACK TO SAVEPOINT "kaly_sp_1"',
+            'RELEASE SAVEPOINT "kaly_sp_1"',
+        ]);
+        expect($pdo->active)->toBe(true);
+        $manager->rollBack();
+    }),
+
     test('duplicate open savepoints are rejected and keywords are quoted', static function (): void {
         $pdo = new TransactionManagerPdo();
         $manager = new TransactionManager(new Database($pdo));

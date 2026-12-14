@@ -160,6 +160,9 @@ final class TransactionManager
 
         if ($nested) {
             try {
+                if (!$this->isCurrentSavepoint((string) $savepoint)) {
+                    throw new LogicException('Callback left nested transaction scopes open');
+                }
                 $this->executeTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName((string) $savepoint));
                 array_pop($this->savepoints);
             } catch (Throwable $finalizationError) {
@@ -222,13 +225,14 @@ final class TransactionManager
             if (!$this->pdo()->inTransaction() || $savepoint === null) {
                 return;
             }
-            if (!$this->isCurrentSavepoint($savepoint)) {
+            $position = array_search($savepoint, $this->savepoints, true);
+            if ($position === false) {
                 $this->poisoned = true;
                 return;
             }
             $this->executeTransactionSql('ROLLBACK TO SAVEPOINT ' . $this->savepointSqlName($savepoint));
             $this->executeTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName($savepoint));
-            array_pop($this->savepoints);
+            array_splice($this->savepoints, $position);
         } catch (Throwable) {
             $this->poisoned = true;
         }

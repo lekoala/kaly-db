@@ -391,6 +391,18 @@ $tests = [
         expect($fixture->table->exists(['id' => 3]))->toBe(false);
         $manager->rollBack();
     }),
+    test('transaction manager cleans a manual savepoint left inside a nested scope', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        expect(static fn() => $manager->transactional(static function () use ($fixture, $manager): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'invalid nested write', 'active' => true, 'views' => 0]);
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        expect($manager->depth())->toBe(1);
+        $manager->rollBack();
+    }),
     test('iterate fails on call and transaction refuses an unconsumed iterator', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $table = $fixture->table;
