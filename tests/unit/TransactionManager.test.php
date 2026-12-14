@@ -14,6 +14,8 @@ final class TransactionManagerPdo extends PDO
     /** @var list<string> */
     public array $scripts = [];
     public bool $failExec = false;
+    public bool $failCommit = false;
+    public ?string $failNextExec = null;
 
     public function __construct() {}
 
@@ -25,7 +27,8 @@ final class TransactionManagerPdo extends PDO
     public function exec(string $statement): int|false
     {
         $this->scripts[] = $statement;
-        if ($this->failExec) {
+        if ($this->failExec || $this->failNextExec === $statement) {
+            $this->failNextExec = null;
             throw new PDOException('transaction SQL failed');
         }
         return 0;
@@ -43,6 +46,9 @@ final class TransactionManagerPdo extends PDO
 
     public function commit(): bool
     {
+        if ($this->failCommit) {
+            throw new PDOException('commit failed');
+        }
         $this->active = false;
         return true;
     }
@@ -132,6 +138,56 @@ return [
             'RELEASE SAVEPOINT outer_case',
         ]);
         expect(static fn() => $manager->createSavepoint('bad-name'))->toThrow(LogicException::class);
+        $manager->rollBack();
+    }),
+
+    test('a failed commit rolls back the outer transaction and leaves the manager usable', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $pdo->failCommit = true;
+        $manager = new TransactionManager(new Database($pdo));
+        expect(static fn() => $manager->transactional(static fn() => null))->toThrow(PDOException::class);
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
+
+        $pdo->failCommit = false;
+        $manager->begin();
+        $manager->rollBack();
+        expect($pdo->active)->toBe(false);
+    }),
+
+    test('outer failure cleanup rolls back even when a manual savepoint is open', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $failure = new DomainException('operation failure');
+        try {
+            $manager->transactional(static function () use ($manager, $failure): void {
+                $manager->createSavepoint('manual_case');
+                throw $failure;
+            });
+        } catch (Throwable $actual) {
+            expect($actual)->toBe($failure);
+        }
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect($pdo->scripts)->toBe(['SAVEPOINT manual_case']);
+
+        $manager->begin();
+        $manager->rollBack();
+    }),
+
+    test('a failed nested release is rolled back and cleaned as its own scope', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $pdo->failNextExec = 'RELEASE SAVEPOINT kaly_sp_1';
+        expect(static fn() => $manager->transactional(static fn() => null))->toThrow(PDOException::class);
+        expect($manager->depth())->toBe(1);
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT kaly_sp_1',
+            'RELEASE SAVEPOINT kaly_sp_1',
+            'ROLLBACK TO SAVEPOINT kaly_sp_1',
+            'RELEASE SAVEPOINT kaly_sp_1',
+        ]);
         $manager->rollBack();
     }),
 

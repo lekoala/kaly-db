@@ -58,15 +58,7 @@ final class TransactionManager
     {
         $this->assertUsable();
         $this->assertOnlyOuterScope('commit');
-        try {
-            if (!$this->pdo()->commit()) {
-                throw new RuntimeException('Could not commit transaction');
-            }
-        } catch (Throwable $error) {
-            $this->poisoned = true;
-            throw $error;
-        }
-        $this->transactionOwned = false;
+        $this->commitOuterTransaction();
     }
 
     /** Roll back the outer transaction once every nested scope has been closed. */
@@ -164,19 +156,58 @@ final class TransactionManager
         }
 
         if ($nested) {
-            $this->releaseSavepoint((string) $savepoint);
+            try {
+                $this->executeTransactionSql('RELEASE SAVEPOINT ' . (string) $savepoint);
+                array_pop($this->savepoints);
+            } catch (Throwable $finalizationError) {
+                $this->cleanupFailedNestedScope($savepoint);
+                throw $finalizationError;
+            }
             return $result;
         }
-        $this->commit();
+        $this->commitOuterTransaction();
         return $result;
+    }
+
+    private function commitOuterTransaction(): void
+    {
+        try {
+            if (!$this->pdo()->commit()) {
+                throw new RuntimeException('Could not commit transaction');
+            }
+        } catch (Throwable $error) {
+            $this->reconcileFailedCommit();
+            throw $error;
+        }
+        $this->transactionOwned = false;
+    }
+
+    private function reconcileFailedCommit(): void
+    {
+        try {
+            if ($this->pdo()->inTransaction() && !$this->pdo()->rollBack()) {
+                throw new RuntimeException('Could not roll back transaction after commit failure');
+            }
+            $this->transactionOwned = false;
+            $this->savepoints = [];
+        } catch (Throwable) {
+            $this->poisoned = true;
+        }
     }
 
     private function cleanupFailedOuterScope(): void
     {
         try {
-            if ($this->pdo()->inTransaction()) {
-                $this->rollBack();
+            if (!$this->pdo()->inTransaction()) {
+                $this->transactionOwned = false;
+                $this->savepoints = [];
+                return;
             }
+            if (!$this->pdo()->rollBack()) {
+                throw new RuntimeException('Could not roll back transaction');
+            }
+            $this->transactionOwned = false;
+            $this->savepoints = [];
         } catch (Throwable) {
             $this->poisoned = true;
         }
@@ -192,8 +223,9 @@ final class TransactionManager
                 $this->poisoned = true;
                 return;
             }
-            $this->rollbackToSavepoint($savepoint);
-            $this->releaseSavepoint($savepoint);
+            $this->executeTransactionSql('ROLLBACK TO SAVEPOINT ' . $savepoint);
+            $this->executeTransactionSql('RELEASE SAVEPOINT ' . $savepoint);
+            array_pop($this->savepoints);
         } catch (Throwable) {
             $this->poisoned = true;
         }
@@ -244,12 +276,17 @@ final class TransactionManager
     private function execTransactionSql(string $sql): void
     {
         try {
-            if ($this->pdo()->exec($sql) === false) {
-                throw new RuntimeException('Transaction SQL failed: ' . $sql);
-            }
+            $this->executeTransactionSql($sql);
         } catch (Throwable $error) {
             $this->poisoned = true;
             throw $error;
+        }
+    }
+
+    private function executeTransactionSql(string $sql): void
+    {
+        if ($this->pdo()->exec($sql) === false) {
+            throw new RuntimeException('Transaction SQL failed: ' . $sql);
         }
     }
 }

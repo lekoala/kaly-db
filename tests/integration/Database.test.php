@@ -352,6 +352,35 @@ $tests = [
         expect($manager->depth())->toBe(1);
         $manager->rollBack();
     }),
+    test('transaction manager recovers a deferred constraint commit failure', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver === 'mysql') {
+            skip('MySQL does not support deferred constraint validation');
+        }
+        $db = $fixture->db;
+        $suffix = bin2hex(random_bytes(6));
+        $parent = 'kaly_tx_parent_' . $suffix;
+        $child = 'kaly_tx_child_' . $suffix;
+        if ($fixture->driver === 'sqlite') {
+            $db->execute('PRAGMA foreign_keys = ON');
+        }
+        $db->execute("CREATE TEMPORARY TABLE $parent (id INTEGER PRIMARY KEY)");
+        $db->execute(
+            "CREATE TEMPORARY TABLE $child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, "
+            . "FOREIGN KEY (parent_id) REFERENCES $parent(id) DEFERRABLE INITIALLY DEFERRED)",
+        );
+
+        $manager = new TransactionManager($db);
+        expect(static fn() => $manager->transactional(static function () use ($db, $child): void {
+            $db->execute("INSERT INTO $child (id, parent_id) VALUES (1, 999)");
+        }))
+            ->toThrow(PDOException::class);
+
+        expect((int) $db->fetchValue("SELECT COUNT(*) FROM $child"))->toBe(0);
+        expect($manager->depth())->toBe(0);
+        expect($db->pdo()->inTransaction())->toBe(false);
+        $manager->begin();
+        $manager->rollBack();
+    }),
     test('iterate fails on call and transaction refuses an unconsumed iterator', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
         $table = $fixture->table;
