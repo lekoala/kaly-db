@@ -4,6 +4,9 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+- Optional `parameterFingerprints` observation adds a process-local HMAC identity of the encoded PDO parameter set to `QueryEvent` without exposing parameter values. Named parameter order is canonicalized, positional order and PDO/scalar types remain significant, custom encoders are respected and LOB streams are not consumed by fingerprinting.
+- `QueryRecorder`, `QueryCapture`, `QueryReport` and `QueryShapeReport` collect optional query facts: total/read/write/failure counts, duration, exact SQL shapes, distinct parameter sets and repeated or identical read executions. Nested captures are inclusive; thresholds, exemptions and assertions remain application or test-runner composition concerns.
+
 ## 0.2.0 - 2026-12-13
 
 - `Row` decodes one associative PDO row through explicit typed accessors (`int`, `string`, `bool`, finite `float` with underflow detection, exact `decimal`, JSON object/list with out-of-range integers as strings, offset-aware `dateTime`, backed `enum` and nullable variants). It distinguishes missing columns, NULL and invalid representations with column-aware failures, without reflection or automatic hydration. JSON shape diagnostics distinguish valid object/list mismatches from malformed JSON and point to the complementary accessor.

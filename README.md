@@ -384,6 +384,35 @@ $db = Database::connect($dsn, observer: static function (QueryEvent $event): voi
 
 One event per executed prepared statement. `executeScript()` and `executeFile()` emit one event for the whole script (the file contents, for `executeFile()`) because kaly-db does not split SQL. Durations measure statement/script preparation, binding and execution after the lazy connection has been resolved; connection failures, and `executeFile()` failures to read the file, themselves emit no event. Parameter values are never included. An exception thrown by the observer never changes the query result. SQL text and error messages may still contain sensitive data: redact before logging.
 
+`QueryRecorder` turns those events into facts without applying a test policy:
+
+```php
+use Kaly\Db\QueryRecorder;
+
+$recorder = new QueryRecorder();
+$db = Database::connect(
+    $dsn,
+    observer: $recorder->record(...),
+    parameterFingerprints: true,
+);
+
+$report = $recorder->capture(function () use ($service): void {
+    $service->orderSummary(42);
+});
+
+$report->queryCount();
+$report->readCount();
+$report->writeCount();
+$report->failedCount();
+$report->durationMs();
+$report->repeatedReads();  // same read shape with distinct parameter sets
+$report->duplicateReads(); // same read shape and same parameter set repeated
+```
+
+Parameter fingerprints are opt-in because they derive from bound input. They are HMAC digests of the values actually encoded for PDO, keyed by random process-local material: values are never exposed, and fingerprints are not stable across processes. Named parameters are canonicalized independently of array order, positional parameters keep their order, scalar/PDO types remain distinct and custom encoders are respected. LOB streams are identified by their resource identity without consuming them; the fingerprint cannot compare stream contents. No fingerprint is calculated when the option is disabled, and script events have no parameters.
+
+`capture()` measures one operation; `open()`/`close()` supports HTTP or resource-scoped measurements. Nested captures are inclusive, so a transaction or inner measurement never erases evidence from its parent. The recorder keeps facts only: repetition is a suspicion, not proof of an N+1 bug, and budgets/assertions belong to the caller. SQL shapes are grouped after `trim()` only, and read/write classification looks at the first keyword rather than parsing SQL. A script event remains one event even when its trusted script contains several statements. Use `report()` for lifetime worker facts and `reset()` when that buffer should start over.
+
 ## Experimental schema catalogs
 
 kaly-db 0.2 also contains internal SQL-first schema tooling: a versioned JSON catalog, deterministic assembly, distinct schema/prepared fingerprints and direct construction of disposable SQLite/PostgreSQL databases. It does not require sqldef, pgschema or any migration engine for new test databases, and it does not change the PDO runtime.

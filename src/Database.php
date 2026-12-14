@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Kaly\Db\Internal\CrudSql;
 use Kaly\Db\Internal\Identifier;
 use Kaly\Db\Internal\ParameterBinder;
+use Kaly\Db\Internal\ParameterFingerprint;
 use Kaly\Db\Postgres\PostgresTableFactory;
 use LogicException;
 use PDO;
@@ -36,6 +37,7 @@ final class Database
         private readonly PDO|Closure $pdo,
         array $encoders = [],
         private readonly ?Closure $observer = null,
+        private readonly bool $parameterFingerprints = false,
     ) {
         $this->binder = new ParameterBinder($encoders);
     }
@@ -55,12 +57,18 @@ final class Database
         array $options = [],
         array $encoders = [],
         ?Closure $observer = null,
+        bool $parameterFingerprints = false,
     ): self {
         if (array_key_exists(PDO::ATTR_ERRMODE, $options) && $options[PDO::ATTR_ERRMODE] !== PDO::ERRMODE_EXCEPTION) {
             throw new InvalidArgumentException('Database::connect requires PDO::ERRMODE_EXCEPTION');
         }
         $options += [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
-        return new self(static fn(): PDO => PDO::connect($dsn, $username, $password, $options), $encoders, $observer);
+        return new self(
+            static fn(): PDO => PDO::connect($dsn, $username, $password, $options),
+            $encoders,
+            $observer,
+            $parameterFingerprints,
+        );
     }
 
     public function pdo(): PDO
@@ -93,7 +101,14 @@ final class Database
             if ($statement === false) {
                 throw new RuntimeException('Could not prepare statement');
             }
-            $this->binder->bind($statement, $params);
+            $fingerprint = null;
+            if ($this->observer !== null && $this->parameterFingerprints) {
+                $encoded = $this->binder->encodeAll($params);
+                $fingerprint = ParameterFingerprint::hash($encoded);
+                $this->binder->bindEncoded($statement, $encoded);
+            } else {
+                $this->binder->bind($statement, $params);
+            }
             if (!$statement->execute()) {
                 throw new RuntimeException('Could not execute statement');
             }
@@ -102,7 +117,7 @@ final class Database
             $error = $failure;
             throw $failure;
         } finally {
-            $this->observe($sql, $started, $error);
+            $this->observe($sql, $started, $error, $fingerprint ?? null);
         }
     }
 
@@ -220,13 +235,13 @@ final class Database
         }
     }
 
-    private function observe(string $sql, float $started, ?Throwable $error): void
+    private function observe(string $sql, float $started, ?Throwable $error, ?string $parameterFingerprint = null): void
     {
         if ($this->observer === null) {
             return;
         }
         try {
-            ($this->observer)(new QueryEvent($sql, (hrtime(true) - $started) / 1e6, $error));
+            ($this->observer)(new QueryEvent($sql, (hrtime(true) - $started) / 1e6, $error, $parameterFingerprint));
 
             // @mago-expect lint:no-empty-catch-clause
         } catch (Throwable) {

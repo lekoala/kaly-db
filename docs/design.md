@@ -34,7 +34,7 @@ Composition, not PDO subclassing: driver-specific PDO classes (`Pdo\Pgsql`, `Pdo
 | Lifetime | Returned factory handle resolved once and cached; failed factory resolution may retry; no pooling or reconnection; sequential use |
 | Time | Supplied by the application; date encoding is opt-in. `Row::dateTime()` requires explicit offsets bounded to ±15:59 and preserves up to microseconds rather than inventing a timezone or truncating precision |
 | Row decoding | Explicit per-column contract in mappers; nullable accessors accept only SQL NULL, never conversion failure; no global output normalization |
-| Observation | Statement execution only after connection resolution; one event per `executeScript()`/`executeFile()` script; best effort; no parameter values |
+| Observation | Statement execution only after connection resolution; one event per `executeScript()`/`executeFile()` script; best effort; no parameter values. Opt-in process-local HMAC parameter fingerprints support equality diagnostics without exposing input; `QueryRecorder` collects facts while budgets/assertions stay outside the database layer |
 | Dependencies | PHP 8.4+ and PDO only |
 
 `PDO::ATTR_ERRMODE` must be `PDO::ERRMODE_EXCEPTION`. Driver configuration (emulated prepares, encoding, session timezone, foreign keys, timeouts) belongs to the application. Return types, affected-row counts, isolation and error codes are not unified across engines: for example, MySQL may report changed rather than matched rows, so do not infer existence from a no-op update count. Identifier quoting is not an authorization check.
