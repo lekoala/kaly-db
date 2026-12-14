@@ -216,6 +216,7 @@ return [
         $manager->begin();
         $manager->createSavepoint('order');
         expect(static fn() => $manager->createSavepoint('order'))->toThrow(LogicException::class);
+        expect(static fn() => $manager->createSavepoint('ORDER'))->toThrow(LogicException::class);
         expect($pdo->scripts)->toBe(['SAVEPOINT "order"']);
         $manager->releaseSavepoint('order');
         $manager->rollBack();

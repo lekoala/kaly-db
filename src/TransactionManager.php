@@ -85,8 +85,10 @@ final class TransactionManager
         if (!$this->transactionOwned) {
             throw new LogicException('Cannot create a savepoint outside an owned transaction');
         }
-        if (in_array($name, $this->savepoints, true)) {
-            throw new LogicException('Savepoint is already open: ' . $name);
+        foreach ($this->savepoints as $openSavepoint) {
+            if (strcasecmp($openSavepoint, $name) === 0) {
+                throw new LogicException('Savepoint is already open: ' . $name);
+            }
         }
         $this->execTransactionSql('SAVEPOINT ' . $this->savepointSqlName($name));
         $this->savepoints[] = $name;
