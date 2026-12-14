@@ -47,7 +47,8 @@ final class ParameterFingerprint
 
     private static function write(HashContext $context, string $value): void
     {
-        hash_update($context, pack('N', strlen($value)) . $value);
+        hash_update($context, pack('N', strlen($value)));
+        hash_update($context, $value);
     }
 
     private static function valueIdentity(Parameter $parameter): string
