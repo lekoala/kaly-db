@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The project follows SemVer; before 1.0, minor releases may contain breaking changes.
 
-## Unreleased
+## 0.3.0 - 2026-12-15
 
 - `Database::postgres()->explain()` decodes one trusted statement's normal PostgreSQL `EXPLAIN (FORMAT JSON, VERBOSE TRUE)` output through the existing parameter binder without executing it. It does not use `EXPLAIN ANALYZE`, run `ANALYZE`, change planner settings or introduce a plan policy engine.
 - `Kaly\Db\Postgres\QueryPlan` exposes the raw decoded JSON, flattened plan nodes, root cost/row estimates and targeted index/sequential-scan helpers, including PostgreSQL conflict arbiter indexes; extraction is independent of PDO column-name casing.
