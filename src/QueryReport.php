@@ -219,7 +219,7 @@ final readonly class QueryReport
         $length = strlen($sql);
 
         while ($offset < $length) {
-            while ($offset < $length && ctype_space($sql[$offset])) {
+            while ($offset < $length && str_contains(" \t\n\r\v\f", $sql[$offset])) {
                 ++$offset;
             }
 
