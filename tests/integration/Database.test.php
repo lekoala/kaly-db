@@ -8,6 +8,7 @@ use Kaly\Db\Row;
 use Kaly\Db\Sql;
 use Kaly\Db\Table;
 use Kaly\Db\Tests\DatabaseFixture;
+use Kaly\Db\TransactionManager;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\skip;
@@ -296,6 +297,136 @@ $tests = [
         }))
             ->toThrow(PDOException::class);
         expect($table->count())->toBe(1);
+    }),
+    test('transaction manager composes nested successes and failures', static function (DatabaseFixture $fixture): void {
+        $table = $fixture->table;
+        $manager = new TransactionManager($fixture->db);
+
+        $manager->transactional(static function () use ($table, $manager): void {
+            $table->insert(['id' => 3, 'title' => 'outer', 'active' => true, 'views' => 0]);
+            try {
+                $manager->transactional(static function () use ($table): void {
+                    $table->delete(['id' => 1]);
+                    throw new DomainException('nested failure');
+                });
+            } catch (DomainException) {
+                // The nested scope is rolled back; the outer scope continues.
+            }
+            $table->insert(['id' => 4, 'title' => 'after nested failure', 'active' => true, 'views' => 0]);
+        });
+
+        expect($table->count())->toBe(4);
+        expect($table->exists(['id' => 1]))->toBe(true);
+        expect($table->exists(['id' => 3]))->toBe(true);
+        expect($table->exists(['id' => 4]))->toBe(true);
+    }),
+    test('transaction manager outer rollback discards nested committed scopes', static function (DatabaseFixture $fixture): void {
+        $table = $fixture->table;
+        $manager = new TransactionManager($fixture->db);
+
+        $manager->begin();
+        $table->insert(['id' => 3, 'title' => 'outer', 'active' => true, 'views' => 0]);
+        $manager->transactional(static function () use ($table): void {
+            $table->insert(['id' => 4, 'title' => 'nested', 'active' => true, 'views' => 0]);
+        });
+        expect($table->count())->toBe(4);
+        $manager->rollBack();
+
+        expect($table->count())->toBe(2);
+        expect($manager->depth())->toBe(0);
+    }),
+    test('postgresql recovers a SQL error by rolling back a nested savepoint', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql') {
+            skip('PostgreSQL aborted-transaction recovery contract');
+        }
+        $db = $fixture->db;
+        $manager = new TransactionManager($db);
+        $manager->begin();
+
+        expect(static fn() => $manager->transactional(static function () use ($db): void {
+            $db->execute('SELECT definitely_missing_column');
+        }))
+            ->toThrow(PDOException::class);
+
+        expect((int) $db->fetchValue('SELECT 1'))->toBe(1);
+        expect($manager->depth())->toBe(1);
+        $manager->rollBack();
+    }),
+    test('transaction manager recovers a deferred constraint commit failure', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver === 'mysql') {
+            skip('MySQL does not support deferred constraint validation');
+        }
+        $db = $fixture->db;
+        $suffix = bin2hex(random_bytes(6));
+        $parent = 'kaly_tx_parent_' . $suffix;
+        $child = 'kaly_tx_child_' . $suffix;
+        if ($fixture->driver === 'sqlite') {
+            $db->execute('PRAGMA foreign_keys = ON');
+        }
+        $db->execute("CREATE TEMPORARY TABLE $parent (id INTEGER PRIMARY KEY)");
+        $db->execute(
+            "CREATE TEMPORARY TABLE $child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, "
+            . "FOREIGN KEY (parent_id) REFERENCES $parent(id) DEFERRABLE INITIALLY DEFERRED)",
+        );
+
+        $manager = new TransactionManager($db);
+        expect(static fn() => $manager->transactional(static function () use ($db, $child): void {
+            $db->execute("INSERT INTO $child (id, parent_id) VALUES (1, 999)");
+        }))
+            ->toThrow(PDOException::class);
+
+        expect((int) $db->fetchValue("SELECT COUNT(*) FROM $child"))->toBe(0);
+        expect($manager->depth())->toBe(0);
+        expect($db->pdo()->inTransaction())->toBe(false);
+        $manager->begin();
+        $manager->rollBack();
+    }),
+    test('transaction manager quotes a keyword-shaped manual savepoint', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        $manager->createSavepoint('order');
+        $fixture->table->insert(['id' => 3, 'title' => 'savepoint rollback', 'active' => true, 'views' => 0]);
+        $manager->rollbackToSavepoint('order');
+        $manager->releaseSavepoint('order');
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        $manager->rollBack();
+    }),
+    test('transaction manager rolls back an outer callback that leaves a manual savepoint open', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        $manager = new TransactionManager($fixture->db);
+        expect(static fn() => $manager->transactional(static function () use ($fixture, $manager): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'invalid outer write', 'active' => true, 'views' => 0]);
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect($fixture->db->pdo()->inTransaction())->toBe(false);
+    }),
+    test('transaction manager generated savepoints avoid active manual names', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        $manager->createSavepoint('kaly_sp_1');
+        $manager->transactional(static function () use ($fixture): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'generated after manual', 'active' => true, 'views' => 0]);
+        });
+        expect($fixture->table->exists(['id' => 3]))->toBe(true);
+        $manager->releaseSavepoint('kaly_sp_1');
+        $manager->rollBack();
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+    }),
+    test('transaction manager cleans a manual savepoint left inside a nested scope', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        expect(static fn() => $manager->transactional(static function () use ($fixture, $manager): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'invalid nested write', 'active' => true, 'views' => 0]);
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        expect($manager->depth())->toBe(1);
+        $manager->rollBack();
     }),
     test('iterate fails on call and transaction refuses an unconsumed iterator', static function (DatabaseFixture $fixture): void {
         $db = $fixture->db;
