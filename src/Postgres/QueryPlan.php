@@ -40,6 +40,7 @@ final readonly class QueryPlan
         return $nodes;
     }
 
+    /** Index usage includes scan nodes and PostgreSQL conflict arbiter indexes. */
     public function usesIndex(string $name): bool
     {
         if ($name === '') {
@@ -48,6 +49,10 @@ final readonly class QueryPlan
 
         foreach ($this->nodes() as $node) {
             if (($node['Index Name'] ?? null) === $name) {
+                return true;
+            }
+            $arbiterIndexes = $node['Conflict Arbiter Indexes'] ?? [];
+            if (is_array($arbiterIndexes) && in_array($name, $arbiterIndexes, true)) {
                 return true;
             }
         }

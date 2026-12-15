@@ -47,6 +47,16 @@ return [
         expect($plan->totalCost())->toBe(20.5);
         expect($plan->usesIndex('idx_orders_customer_date'))->toBe(true);
         expect($plan->usesIndex('missing_index'))->toBe(false);
+
+        $conflictPlan = new QueryPlan([
+            [
+                'Plan' => [
+                    'Node Type' => 'ModifyTable',
+                    'Conflict Arbiter Indexes' => ['orders_pkey'],
+                ],
+            ],
+        ]);
+        expect($conflictPlan->usesIndex('orders_pkey'))->toBe(true);
         expect($plan->hasSequentialScan('customers'))->toBe(true);
         expect($plan->hasSequentialScan('orders'))->toBe(false);
 

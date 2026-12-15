@@ -63,14 +63,12 @@ $tests = [
 
         $table = $fixture->tableName;
         $countBefore = $fixture->table->count();
-        $fixture->db->postgres()->explain("INSERT INTO $table (id, title, active, views, published_at) VALUES (?, ?, ?, ?, ?)", [
-            100,
-            'planned only',
-            true,
-            0,
-            null,
-        ]);
+        $plan = $fixture->db->postgres()->explain(
+            "INSERT INTO $table (id, title, active, views, published_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
+            [100, 'planned only', true, 0, null],
+        );
 
+        expect($plan->usesIndex($table . '_pkey'))->toBe(true);
         expect($fixture->table->count())->toBe($countBefore);
     }),
 ];
