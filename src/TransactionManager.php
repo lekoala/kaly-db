@@ -23,7 +23,6 @@ final class TransactionManager
     /** @var list<string> */
     private array $savepoints = [];
     private bool $transactionOwned = false;
-    private ?PDO $pdo = null;
     private bool $poisoned = false;
     private int $nextSavepoint = 1;
 
@@ -46,7 +45,7 @@ final class TransactionManager
     public function begin(): void
     {
         $this->assertUsable();
-        $pdo = $this->database->pdo();
+        $pdo = $this->pdo();
         if ($this->transactionOwned || $pdo->inTransaction()) {
             throw new LogicException('A transaction is already active');
         }
@@ -54,7 +53,6 @@ final class TransactionManager
             throw new RuntimeException('Could not begin transaction');
         }
         $this->transactionOwned = true;
-        $this->pdo = $pdo;
     }
 
     /** Commit the outer transaction once every nested scope has been closed. */
@@ -141,6 +139,7 @@ final class TransactionManager
 
         try {
             $result = $operation($this->database);
+            $this->assertUsable();
             if ($result instanceof Generator) {
                 unset($result);
                 throw new LogicException('Consume generators inside the transaction callback');
@@ -247,14 +246,13 @@ final class TransactionManager
 
     private function pdo(): PDO
     {
-        return $this->pdo ?? $this->database->pdo();
+        return $this->database->pdo();
     }
 
     private function clearOwnedTransaction(): void
     {
         $this->transactionOwned = false;
         $this->savepoints = [];
-        $this->pdo = null;
     }
 
     private function hasOpenSavepoint(string $name): bool
@@ -271,7 +269,6 @@ final class TransactionManager
     private function poison(): void
     {
         $this->poisoned = true;
-        $this->database->poison();
     }
 
     private function assertUsable(): void

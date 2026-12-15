@@ -66,7 +66,7 @@ final class Database
     public function pdo(): PDO
     {
         if ($this->poisoned) {
-            throw new LogicException('Database handle is unusable after a failed transaction cleanup');
+            throw new LogicException('Database handle is unusable after a failed rollback');
         }
         if ($this->handle === null) {
             // Pin a returned handle before validating it: an invalid handle must not
@@ -472,15 +472,6 @@ final class Database
     public function lastInsertId(?string $name = null): string|false
     {
         return $this->pdo()->lastInsertId($name);
-    }
-
-    /**
-     * @internal Mark the logical handle as unusable when a transaction owner cannot reconcile physical state.
-     * Not part of the public API; TransactionManager uses this after failed cleanup.
-     */
-    public function poison(): void
-    {
-        $this->poisoned = true;
     }
 
     /**

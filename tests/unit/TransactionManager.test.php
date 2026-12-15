@@ -274,7 +274,25 @@ return [
             ->toThrow(PDOException::class);
         expect($pdo->active)->toBe(false);
         expect($manager->depth())->toBe(0);
-        expect(static fn() => $database->pdo())->toThrow(LogicException::class);
+        expect($database->pdo())->toBe($pdo);
+    }),
+
+    test('a callback cannot swallow a savepoint failure and commit', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $database = new Database($pdo);
+        $manager = new TransactionManager($database);
+        expect(static fn() => $manager->transactional(static function () use ($manager, $pdo): void {
+            $pdo->failExec = true;
+            try {
+                $manager->createSavepoint('broken_case');
+            } catch (PDOException) {
+                // The manager is already poisoned; swallowing that failure must not commit.
+            }
+        }))
+            ->toThrow(LogicException::class);
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect($database->pdo())->toBe($pdo);
     }),
 
     test('an unowned transaction is refused and cleanup failure poisons the manager', static function (): void {
@@ -290,6 +308,6 @@ return [
         $pdo->failExec = true;
         expect(static fn() => $manager->createSavepoint('case'))->toThrow(PDOException::class);
         expect(static fn() => $manager->transactional(static fn() => null))->toThrow(LogicException::class);
-        expect(static fn() => $database->pdo())->toThrow(LogicException::class);
+        expect($database->pdo())->toBe($pdo);
     }),
 ];
