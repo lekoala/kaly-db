@@ -52,7 +52,7 @@ $rows = $users->fetchBy($where, orderBy: ['id' => 'ASC'], limit: 20, offset: 40)
 
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
 
-`truncate()` is explicit whole-table removal: SQLite uses `DELETE FROM`, while PostgreSQL and MySQL use `TRUNCATE TABLE` without `CASCADE` or sequence options. Rollback, sequence and trigger consequences remain driver-specific. MySQL refuses the call inside an active transaction because `TRUNCATE` would commit it implicitly; kaly-db never falls back silently to `DELETE`. For an atomic fixture refresh on every transactional engine, wrap ordinary `DELETE` and `executeScript()` in `transactional()`.
+`truncate()` is explicit whole-table removal: SQLite uses `DELETE FROM`, while PostgreSQL and MySQL use `TRUNCATE TABLE` without `CASCADE` or sequence options. Rollback, sequence and trigger consequences remain driver-specific. MySQL refuses the call inside an active transaction because `TRUNCATE` would commit it implicitly; kaly-db never falls back silently to `DELETE`. For an atomic fixture refresh, wrap ordinary `DELETE` and `executeScript()` in `transactional()` only when every statement is transactional on the active engine. MySQL DDL such as `CREATE TABLE` can commit implicitly and prevent rollback after a later failure; see the [transaction limitations](transactions.md).
 
 `insertMany()` sends one statement, requires the same columns in every row and returns `0` for an empty batch. Mind your driver's placeholder limit on large batches.
 

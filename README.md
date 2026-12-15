@@ -59,7 +59,7 @@ Mapping is explicit and local: no reflection, no automatic hydration and no iden
 ## Explicit transactions
 
 ```php
-$db->transactional(function (Database $tx): void {
+$db->transactional(function (Database $tx) use ($id): void {
     $tx->table('posts')->update(['views' => 0], ['id' => $id]);
     $tx->execute('INSERT INTO audit_log (event) VALUES (?)', ['post.reset']);
 });
@@ -72,14 +72,15 @@ The callback commits when it returns and rolls back when it throws. Nested compo
 PostgreSQL-native tables add targeted conflict operations without weakening the common API:
 
 ```php
-$users = $db->postgres()->table('users');
+$pg = Database::connect('pgsql:host=localhost;dbname=app', 'app', $password);
+$users = $pg->postgres()->table('users');
 
 $user = $users->getOrCreate(['email' => $email]);
 $inserted = $users->insertIfNotExists(['email' => $email]);
 $count = $users->upsert(['email' => $email], ['name' => $name], ['name']);
 ```
 
-`Database::postgres()->explain()` inspects JSON query plans without executing the statement.
+`Database::postgres()->explain()` inspects JSON query plans without executing the statement. `insertIfNotExists()` and `upsert()` require PostgreSQL 9.5+; `getOrCreate()` requires PostgreSQL 19+.
 
 ## More features
 
@@ -110,7 +111,7 @@ Start with the [documentation index](docs/README.md):
 
 ```sh
 make test         # format/lint/analyze plus the SQLite suite
-make test-docker  # every supported engine and PHP version
+make test-docker  # disposable engine matrix on PHP 8.4 by default
 ```
 
 See [validation](docs/validation.md) for the complete matrix, disposable database variables and optional schema/provisioning checks.

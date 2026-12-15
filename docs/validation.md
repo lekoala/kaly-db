@@ -17,7 +17,7 @@ make test-docker
 make docker-down  # cleanup if a failed matrix run left services up
 ```
 
-To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
+To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection. Tests create temporary and ordinary tables. The PostgreSQL tests also create a function and a trigger, so the test role needs privileges to create these objects. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
 
 Related: [design notes](design.md), [temporal metadata and change tracking](persistence.md), [schema catalogs](schema.md) and the [PostgreSQL schema tooling roadmap](roadmap/postgresql-schema.md).
 
