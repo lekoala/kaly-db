@@ -52,7 +52,7 @@ $rows = $users->fetchBy($where, orderBy: ['id' => 'ASC'], limit: 20, offset: 40)
 
 For a timestamp column, use a half-open range: `WHERE created_at >= :start AND created_at < :end`. Include the start of the requested date and exclude the start of the next date, both in the application's chosen timezone. A civil day can be shorter or longer than 24 hours, so calculate the next calendar boundary rather than adding a fixed duration.
 
-Local midnight may not exist, so derive both bounds from the requested date rather than from the normalized start time.
+Local midnight may not exist, so derive both bounds independently from the requested civil dates rather than from the normalized start time. In `America/Sao_Paulo`, 2018-11-04 starts at `01:00:00-02:00` because midnight is skipped. Deriving the end with `$start->modify('+1 day')` would produce `2018-11-05 01:00:00-02:00` and wrongly include the first hour of the next civil date; the correct exclusive end is `2018-11-05 00:00:00-02:00`.
 
 ```php
 use Kaly\Db\Sql;

@@ -26,7 +26,7 @@ final readonly class CrudSql
      */
     public function select(string $table, array|SqlFragment $where, array $orderBy, ?int $limit, int $offset): SqlFragment
     {
-        if ($limit !== null && $limit < 0 || $offset < 0 || $offset !== 0 && $limit === null) {
+        if (($limit !== null && $limit < 0) || $offset < 0 || ($offset !== 0 && $limit === null)) {
             throw new InvalidArgumentException('Invalid limit or offset (offset requires limit)');
         }
         $criteria = $this->where($where);

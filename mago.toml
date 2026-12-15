@@ -13,6 +13,7 @@ excludes = []
 print-width = 140
 tab-width = 4
 use-tabs = false
+preserve-redundant-logical-binary-expression-parentheses = true
 
 [linter.rules]
 ambiguous-function-call = { enabled = false }

@@ -30,7 +30,7 @@ Aim for a README that a new user can read in a few minutes. The documentation sh
 
 Prefer familiar PHP control flow and meaningful intermediate names. Keep related decisions, evaluation order and significant side effects visible. Use metrics to prompt review, not to force extraction.
 
-For temporal filters, distinguish civil calendar boundaries from elapsed durations. State the timezone and which bounds are inclusive, and test exact endpoints and relevant timezone transitions.
+For temporal filters, distinguish civil calendar boundaries from elapsed durations. State the timezone and which bounds are inclusive, derive civil-day start and end independently when local midnight may not exist, and test exact endpoints and relevant timezone transitions.
 
 ## Architecture guardrails
 
