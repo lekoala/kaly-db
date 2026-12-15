@@ -2,6 +2,17 @@
 
 Spike run on 2026-12-07 to decide whether PHP 8.5 brings a measurable architectural benefit to kaly-db and kaly-tasks. **Decision:** keep PHP 8.4 as the minimum. PHP 8.5 adds two real capabilities, but both are opt-in PDO configuration, require no library code and simplify none. See [PHP version](design.md#php-version).
 
+## Operational guidance
+
+`iterate()` hands rows to PHP one at a time, but by default the driver has already loaded the whole result into client memory when the query returns. PHP's own memory counters do not show it: with pdo_pgsql, a million rows can cost about 150 MiB of process memory while `memory_get_peak_usage()` stays at 2 MiB.
+
+The drivers can stream instead:
+
+- **PostgreSQL, PHP 8.5+:** `PDO::ATTR_PREFETCH => 0` fetches rows from the server as you read them, in constant memory. Prefer it per statement on the native handle: `$db->pdo()->prepare($sql, [PDO::ATTR_PREFETCH => 0])`. On PHP 8.4 the setting is silently ignored. On any version, a `DECLARE ... CURSOR` read with `FETCH 1000` inside a transaction keeps memory bounded too.
+- **SQLite, PHP 8.5+:** `Pdo\Sqlite::ATTR_TRANSACTION_MODE => Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE` makes `transactional()` take the write lock at `BEGIN`. Concurrent transactions that read before they write then wait for the busy timeout instead of failing with `database is locked`.
+
+**Unbuffered PostgreSQL results can be truncated silently.** While an unbuffered result is open, any other query on the same connection succeeds, but the open result loses its remaining rows: `fetch()` returns `false`, with no exception and no error code. This happens with plain PDO too. Once `PREFETCH` is 0 on the connection, a statement option cannot turn buffering back on. Run large unbuffered reads on a dedicated connection that does nothing else until the result is consumed or discarded.
+
 ## Reproduce
 
 ```sh
@@ -109,4 +120,4 @@ kaly-db uses none of them. kaly-tasks only reaches `pgsqlGetNotify()` for a plai
 
 - **No code change.** `iterate()` already closes the cursor when the generator is destroyed. Both PHP 8.5 settings work through the existing API.
 - **No general guard around `iterate()`.** Refusing other queries while an iterator is open would forbid valid buffered use, add state to `Database` and still not protect native PDO access.
-- **Documented instead:** the README section "Large results" covers the difference between PHP iteration and driver streaming, the PHP 8.5 settings, the truncation risk, and a dedicated connection for large unbuffered work.
+- **Documented instead:** the operational guidance above covers the difference between PHP iteration and driver streaming, the PHP 8.5 settings, the truncation risk, and a dedicated connection for large unbuffered work.

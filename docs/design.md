@@ -59,4 +59,4 @@ Revisit the minimum when PHP 8.4 nears the end of its security support, when kal
 
 ## Out of scope
 
-Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder, runtime table registries, generic upserts and migrations. Native SQL remains the answer for anything beyond simple CRUD and explicit native extensions. Application-owned typed `Tables` catalogs are ordinary PHP and may become generated artifacts; they are not an ORM or runtime framework. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL roadmap](postgresql.md).
+Generic joins, operator trees, relations, magic finders, schema discovery, unit of work, query builder, runtime table registries, generic upserts and migrations. Native SQL remains the answer for anything beyond simple CRUD and explicit native extensions. Application-owned typed `Tables` catalogs are ordinary PHP and may become generated artifacts; they are not an ORM or runtime framework. Schema-driven PostgreSQL tooling is explored separately: see the [PostgreSQL schema tooling roadmap](roadmap/postgresql-schema.md).
