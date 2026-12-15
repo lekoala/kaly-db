@@ -263,6 +263,20 @@ return [
         $manager->rollBack();
     }),
 
+    test('a savepoint command failure preserves its error and rolls back the outer transaction', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $database = new Database($pdo);
+        $manager = new TransactionManager($database);
+        expect(static fn() => $manager->transactional(static function () use ($manager, $pdo): void {
+            $pdo->failExec = true;
+            $manager->createSavepoint('broken_case');
+        }))
+            ->toThrow(PDOException::class);
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect(static fn() => $database->pdo())->toThrow(LogicException::class);
+    }),
+
     test('an unowned transaction is refused and cleanup failure poisons the manager', static function (): void {
         $pdo = new TransactionManagerPdo();
         $pdo->active = true;

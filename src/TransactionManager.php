@@ -23,6 +23,7 @@ final class TransactionManager
     /** @var list<string> */
     private array $savepoints = [];
     private bool $transactionOwned = false;
+    private ?PDO $pdo = null;
     private bool $poisoned = false;
     private int $nextSavepoint = 1;
 
@@ -45,7 +46,7 @@ final class TransactionManager
     public function begin(): void
     {
         $this->assertUsable();
-        $pdo = $this->pdo();
+        $pdo = $this->database->pdo();
         if ($this->transactionOwned || $pdo->inTransaction()) {
             throw new LogicException('A transaction is already active');
         }
@@ -53,6 +54,7 @@ final class TransactionManager
             throw new RuntimeException('Could not begin transaction');
         }
         $this->transactionOwned = true;
+        $this->pdo = $pdo;
     }
 
     /** Commit the outer transaction once every nested scope has been closed. */
@@ -76,7 +78,7 @@ final class TransactionManager
             $this->poison();
             throw $error;
         }
-        $this->transactionOwned = false;
+        $this->clearOwnedTransaction();
     }
 
     /** Create a named savepoint as the new innermost scope. */
@@ -151,8 +153,7 @@ final class TransactionManager
                 // A direct PDO commit/rollback cannot be prevented, but the physical
                 // transaction and every savepoint are gone. Reconcile the owner state
                 // instead of misreporting open scopes; the LogicException above remains visible.
-                $this->transactionOwned = false;
-                $this->savepoints = [];
+                $this->clearOwnedTransaction();
             }
             if ($nested) {
                 $this->cleanupFailedNestedScope($savepoint);
@@ -194,7 +195,7 @@ final class TransactionManager
             $this->reconcileFailedCommit();
             throw $error;
         }
-        $this->transactionOwned = false;
+        $this->clearOwnedTransaction();
     }
 
     private function reconcileFailedCommit(): void
@@ -203,8 +204,7 @@ final class TransactionManager
             if ($this->pdo()->inTransaction() && !$this->pdo()->rollBack()) {
                 throw new RuntimeException('Could not roll back transaction after commit failure');
             }
-            $this->transactionOwned = false;
-            $this->savepoints = [];
+            $this->clearOwnedTransaction();
         } catch (Throwable) {
             $this->poison();
         }
@@ -214,15 +214,13 @@ final class TransactionManager
     {
         try {
             if (!$this->pdo()->inTransaction()) {
-                $this->transactionOwned = false;
-                $this->savepoints = [];
+                $this->clearOwnedTransaction();
                 return;
             }
             if (!$this->pdo()->rollBack()) {
                 throw new RuntimeException('Could not roll back transaction');
             }
-            $this->transactionOwned = false;
-            $this->savepoints = [];
+            $this->clearOwnedTransaction();
         } catch (Throwable) {
             $this->poison();
         }
@@ -249,7 +247,14 @@ final class TransactionManager
 
     private function pdo(): PDO
     {
-        return $this->database->pdo();
+        return $this->pdo ?? $this->database->pdo();
+    }
+
+    private function clearOwnedTransaction(): void
+    {
+        $this->transactionOwned = false;
+        $this->savepoints = [];
+        $this->pdo = null;
     }
 
     private function hasOpenSavepoint(string $name): bool
