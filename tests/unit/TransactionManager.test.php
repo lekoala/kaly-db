@@ -210,6 +210,47 @@ return [
         $manager->rollBack();
     }),
 
+    test('an outer callback cannot return with a manual savepoint open', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        expect(static fn() => $manager->transactional(static function () use ($manager): void {
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect($pdo->scripts)->toBe(['SAVEPOINT "manual_case"']);
+
+        $manager->begin();
+        $manager->rollBack();
+    }),
+
+    test('generated savepoints skip active manual names', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $manager->createSavepoint('kaly_sp_1');
+        $manager->transactional(static fn() => null);
+        expect($pdo->scripts)->toBe([
+            'SAVEPOINT "kaly_sp_1"',
+            'SAVEPOINT "kaly_sp_2"',
+            'RELEASE SAVEPOINT "kaly_sp_2"',
+        ]);
+        $manager->releaseSavepoint('kaly_sp_1');
+        $manager->rollBack();
+    }),
+
+    test('portable savepoint identifier length is enforced', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $manager->begin();
+        $longest = str_repeat('a', 63);
+        $manager->createSavepoint($longest);
+        expect(static fn() => $manager->createSavepoint(str_repeat('b', 64)))->toThrow(LogicException::class);
+        $manager->releaseSavepoint($longest);
+        $manager->rollBack();
+    }),
+
     test('duplicate open savepoints are rejected and keywords are quoted', static function (): void {
         $pdo = new TransactionManagerPdo();
         $manager = new TransactionManager(new Database($pdo));
@@ -229,10 +270,12 @@ return [
         expect($manager->begin(...))->toThrow(LogicException::class);
 
         $pdo = new TransactionManagerPdo();
-        $manager = new TransactionManager(new Database($pdo));
+        $database = new Database($pdo);
+        $manager = new TransactionManager($database);
         $manager->begin();
         $pdo->failExec = true;
         expect(static fn() => $manager->createSavepoint('case'))->toThrow(PDOException::class);
         expect(static fn() => $manager->transactional(static fn() => null))->toThrow(LogicException::class);
+        expect(static fn() => $database->pdo())->toThrow(LogicException::class);
     }),
 ];

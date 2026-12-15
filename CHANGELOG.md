@@ -4,7 +4,7 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
-- Add explicit opt-in `TransactionManager` nested transaction scopes. The manager owns one pinned handle, composes operations through generated LIFO savepoints inside an owned outer transaction, exposes manual outer/savepoint lifecycle primitives for test harnesses, preserves the strict non-nesting contract of `Database::transactional()` and poisons itself after failed transaction cleanup.
+- Add explicit opt-in `TransactionManager` nested transaction scopes. The manager owns one pinned handle, composes operations through generated LIFO savepoints inside an owned outer transaction, exposes manual outer/savepoint lifecycle primitives for test harnesses, preserves the strict non-nesting contract of `Database::transactional()` and poisons both itself and its logical `Database` handle after failed transaction cleanup.
 
 ## 0.2.0 - 2026-12-13
 

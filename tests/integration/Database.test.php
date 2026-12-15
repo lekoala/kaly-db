@@ -391,6 +391,31 @@ $tests = [
         expect($fixture->table->exists(['id' => 3]))->toBe(false);
         $manager->rollBack();
     }),
+    test('transaction manager rolls back an outer callback that leaves a manual savepoint open', static function (
+        DatabaseFixture $fixture,
+    ): void {
+        $manager = new TransactionManager($fixture->db);
+        expect(static fn() => $manager->transactional(static function () use ($fixture, $manager): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'invalid outer write', 'active' => true, 'views' => 0]);
+            $manager->createSavepoint('manual_case');
+        }))
+            ->toThrow(LogicException::class);
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+        expect($manager->depth())->toBe(0);
+        expect($fixture->db->pdo()->inTransaction())->toBe(false);
+    }),
+    test('transaction manager generated savepoints avoid active manual names', static function (DatabaseFixture $fixture): void {
+        $manager = new TransactionManager($fixture->db);
+        $manager->begin();
+        $manager->createSavepoint('kaly_sp_1');
+        $manager->transactional(static function () use ($fixture): void {
+            $fixture->table->insert(['id' => 3, 'title' => 'generated after manual', 'active' => true, 'views' => 0]);
+        });
+        expect($fixture->table->exists(['id' => 3]))->toBe(true);
+        $manager->releaseSavepoint('kaly_sp_1');
+        $manager->rollBack();
+        expect($fixture->table->exists(['id' => 3]))->toBe(false);
+    }),
     test('transaction manager cleans a manual savepoint left inside a nested scope', static function (DatabaseFixture $fixture): void {
         $manager = new TransactionManager($fixture->db);
         $manager->begin();

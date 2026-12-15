@@ -18,6 +18,8 @@ use Throwable;
  */
 final class TransactionManager
 {
+    private const int MAX_SAVEPOINT_BYTES = 63;
+
     /** @var list<string> */
     private array $savepoints = [];
     private bool $transactionOwned = false;
@@ -71,7 +73,7 @@ final class TransactionManager
                 throw new RuntimeException('Could not roll back transaction');
             }
         } catch (Throwable $error) {
-            $this->poisoned = true;
+            $this->poison();
             throw $error;
         }
         $this->transactionOwned = false;
@@ -85,10 +87,8 @@ final class TransactionManager
         if (!$this->transactionOwned) {
             throw new LogicException('Cannot create a savepoint outside an owned transaction');
         }
-        foreach ($this->savepoints as $openSavepoint) {
-            if (strcasecmp($openSavepoint, $name) === 0) {
-                throw new LogicException('Savepoint is already open: ' . $name);
-            }
+        if ($this->hasOpenSavepoint($name)) {
+            throw new LogicException('Savepoint is already open: ' . $name);
         }
         $this->execTransactionSql('SAVEPOINT ' . $this->savepointSqlName($name));
         $this->savepoints[] = $name;
@@ -131,7 +131,9 @@ final class TransactionManager
             $this->begin();
         }
         if ($nested) {
-            $savepoint = 'kaly_sp_' . $this->nextSavepoint++;
+            do {
+                $savepoint = 'kaly_sp_' . $this->nextSavepoint++;
+            } while ($this->hasOpenSavepoint($savepoint));
             $this->createSavepoint($savepoint);
         }
 
@@ -173,6 +175,11 @@ final class TransactionManager
             }
             return $result;
         }
+        if ($this->savepoints !== []) {
+            $error = new LogicException('Callback left nested transaction scopes open');
+            $this->cleanupFailedOuterScope();
+            throw $error;
+        }
         $this->commitOuterTransaction();
         return $result;
     }
@@ -199,7 +206,7 @@ final class TransactionManager
             $this->transactionOwned = false;
             $this->savepoints = [];
         } catch (Throwable) {
-            $this->poisoned = true;
+            $this->poison();
         }
     }
 
@@ -217,7 +224,7 @@ final class TransactionManager
             $this->transactionOwned = false;
             $this->savepoints = [];
         } catch (Throwable) {
-            $this->poisoned = true;
+            $this->poison();
         }
     }
 
@@ -229,20 +236,37 @@ final class TransactionManager
             }
             $position = array_search($savepoint, $this->savepoints, true);
             if ($position === false) {
-                $this->poisoned = true;
+                $this->poison();
                 return;
             }
             $this->executeTransactionSql('ROLLBACK TO SAVEPOINT ' . $this->savepointSqlName($savepoint));
             $this->executeTransactionSql('RELEASE SAVEPOINT ' . $this->savepointSqlName($savepoint));
             array_splice($this->savepoints, $position);
         } catch (Throwable) {
-            $this->poisoned = true;
+            $this->poison();
         }
     }
 
     private function pdo(): PDO
     {
         return $this->database->pdo();
+    }
+
+    private function hasOpenSavepoint(string $name): bool
+    {
+        foreach ($this->savepoints as $openSavepoint) {
+            if (strcasecmp($openSavepoint, $name) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function poison(): void
+    {
+        $this->poisoned = true;
+        $this->database->poison();
     }
 
     private function assertUsable(): void
@@ -277,7 +301,7 @@ final class TransactionManager
 
     private static function assertSavepointName(string $name): void
     {
-        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name) || strlen($name) > self::MAX_SAVEPOINT_BYTES) {
             throw new LogicException('Invalid savepoint identifier');
         }
     }
@@ -287,7 +311,7 @@ final class TransactionManager
         try {
             $this->executeTransactionSql($sql);
         } catch (Throwable $error) {
-            $this->poisoned = true;
+            $this->poison();
             throw $error;
         }
     }
