@@ -4,6 +4,8 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+- Add explicit opt-in `TransactionManager` nested transaction scopes. The manager owns one pinned handle, composes operations through generated LIFO savepoints inside an owned outer transaction, exposes manual outer/savepoint lifecycle primitives for test harnesses, preserves the strict non-nesting contract of `Database::transactional()` and poisons itself after failed transaction cleanup, leaving connection disposal to the lifecycle owner.
+
 ## 0.2.0 - 2026-12-13
 
 - `Row` decodes one associative PDO row through explicit typed accessors (`int`, `string`, `bool`, finite `float` with underflow detection, exact `decimal`, JSON object/list with out-of-range integers as strings, offset-aware `dateTime`, backed `enum` and nullable variants). It distinguishes missing columns, NULL and invalid representations with column-aware failures, without reflection or automatic hydration. JSON shape diagnostics distinguish valid object/list mismatches from malformed JSON and point to the complementary accessor.
