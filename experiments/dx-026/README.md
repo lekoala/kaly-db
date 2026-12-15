@@ -22,7 +22,7 @@ The prototype uses the existing SQLite blog catalog. SQL remains the source of t
             "metadata": "jsonMap",
             "rating": "decimal",
             "published_at": "dateTime",
-            "updated_at": "dateTime",
+            "last_edited_at": "dateTime",
             "status": { "enum": "KalyDbExperiment\\Dx026\\PostStatus" }
           }
         }

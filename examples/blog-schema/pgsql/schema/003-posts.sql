@@ -7,7 +7,7 @@ CREATE TABLE posts (
   metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   rating numeric(10,2) NOT NULL DEFAULT 0,
   published_at timestamptz NULL,
-  updated_at timestamptz NOT NULL,
+  last_edited_at timestamptz NOT NULL,
   search tsvector GENERATED ALWAYS AS (to_tsvector('english', title || ' ' || slug)) STORED,
   CONSTRAINT posts_author_slug_unique UNIQUE NULLS NOT DISTINCT (author_id, slug)
 );

@@ -23,7 +23,7 @@ final readonly class PostRow
         public array $metadata,
         public string $rating,
         public ?DateTimeImmutable $publishedAt,
-        public DateTimeImmutable $updatedAt,
+        public DateTimeImmutable $lastEditedAt,
     ) {}
 
     /** @param array<string,mixed> $row */
@@ -39,7 +39,7 @@ final readonly class PostRow
             metadata: $r->jsonMap('metadata'),
             rating: $r->decimal('rating'),
             publishedAt: $r->dateTimeOrNull('published_at'),
-            updatedAt: $r->dateTime('updated_at'),
+            lastEditedAt: $r->dateTime('last_edited_at'),
         );
     }
 }

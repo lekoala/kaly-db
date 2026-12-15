@@ -43,8 +43,8 @@ final readonly class PostgresTable extends Table
     /**
      * Insert a row, or update explicitly listed columns from the proposed row when its conflict
      * target already exists. PostgreSQL 9.5 or newer only. `$values` initializes the inserted row;
-     * omit columns such as created_at from `$update` to preserve them on existing rows. Update
-     * columns must be present in `$values`, cannot be key columns and cannot be empty or duplicated.
+     * omit initialization-only columns such as registered_at from `$update` to preserve them on
+     * existing rows. Update columns must be present in `$values`, cannot be key columns and cannot be empty or duplicated.
      * Returns the driver-reported affected row count, normally 1 for this single-row statement.
      * Independent constraint errors fail explicitly; sequences may advance and BEFORE INSERT
      * triggers may run even when the update path is taken.

@@ -83,6 +83,10 @@ Use explicit PG-specific encoders/decoders for UUIDs, arrays, JSONB, ranges, enu
 
 Explore SQL-file codegen or sqlc-style typed queries only after the basic gateway experiment. PostgreSQL remains the authoritative parser/analyzer. Keep SQL native and user-authored complex queries first class.
 
+## Possible schema policy validation
+
+Keep schema-aware architectural policy checks as a future direction, outside the current implementation slice. Once inventory coverage is representative, `pg_catalog` facts could support opt-in project policies such as disallowed generic timestamp column names with explicit exceptions, timestamp type/timezone requirements, primary-key requirements, foreign-key indexing rules and explicit authorization of automatic timestamp defaults or triggers. This would complement PHP static analysis: the database proves deployed schema facts, while PHP rules cannot know the actual schema. It must remain consumer-configured validation with documented coverage and exceptions, not a runtime schema API, migration engine or mandatory linter. See [explicit temporal metadata and change tracking](persistence.md) for the modeling guidance such a policy would enforce.
+
 ## Non-goals
 
 No mandatory PostgreSQL dependency for kaly-db; no YAML runtime, portable schema API, ORM, query language, custom migration diff engine, or promise that every index-backed method is fast. Schema construction and verification stay development tooling unless real consumer evidence justifies a small public API. The PostgreSQL tooling may eventually split its development dependencies from optional runtime helpers if real deployment needs justify it.
