@@ -49,7 +49,7 @@ Prefer direct content comparison when it is sufficient. A content hash is option
 
 Content identity is not revision identity. Restoring previous content can reproduce an earlier hash, but it must produce a new revision: the state reached that content through a later change.
 
-Audit history is additive evidence, not the source of current state. If it is required, record the event, actor identity or authorization context, application time and relevant before/after representation in the same transaction as the state change. Do not use the audit table as an implicit optimistic lock or reconstruct “current revision” from it unless that is an explicit, tested design.
+In conventional state-based persistence, audit history is additive evidence, not the source of current state. If it is required, record the event, actor identity or authorization context, application time and relevant before/after representation in the same transaction as the state change. Do not use the audit table as an implicit optimistic lock or reconstruct “current revision” from it unless that is an explicit, tested design. Event-sourced persistence is a different model: its event history is precisely the source of state.
 
 ## PostgreSQL optimistic locking recipe
 
@@ -77,6 +77,19 @@ CREATE TABLE document_blocks (
 `content_changed_at` is optional. In this example it means “when the document aggregate's effective content last changed”, not “whenever the root row was written”. `NULL` means no post-creation content change; use a separate event timestamp if creation itself is meaningful. Omit the column when no consumer needs that fact. Initialize `revision` explicitly when inserting the root.
 
 The write transaction must classify the outcome before writing. A single conditional `UPDATE` returning zero rows cannot distinguish a missing record, a stale revision and a semantically unchanged write.
+
+There are two legitimate stale/no-op contracts:
+
+| Situation | Strict version precondition | Idempotent content write |
+| --- | --- | --- |
+| Current revision, identical content | No-op | No-op |
+| Current revision, different content | Effective change | Effective change |
+| Stale revision, identical content | Reject | No-op |
+| Stale revision, different content | Reject | Reject |
+
+Use the strict contract when the revision is a precondition supplied by the caller, as with HTTP `If-Match`: a request based on an old revision is rejected even when rewriting it would be harmless. Use the idempotent content contract for synchronization or retries where reaching the requested state matters more than the revision originally observed. The recipe below implements the idempotent content contract. For the strict contract, compare the locked row's revision before comparing content.
+
+kaly-db does not implicitly encode `DateTimeInterface` parameters. The example assumes `$db` was configured with `encoders: [new DateTimeEncoder()]`; alternatively pass an already formatted scalar instead of `$now`.
 
 ```php
 $db->transactional(static function (Database $tx) use ($id, $expectedRevision, $input, $now): void {
@@ -123,7 +136,7 @@ $db->transactional(static function (Database $tx) use ($id, $expectedRevision, $
 The important properties are:
 
 1. Every aggregate writer locks the root row first with `SELECT ... FOR UPDATE` inside the transaction. Use the same ordering everywhere to avoid writer deadlock cycles.
-2. Canonical root and child content are compared with the locked current state before any write. Identical input is a no-op even when the clock advanced, including an idempotent retry whose revision is no longer current.
+2. Canonical root and child content are compared with the locked current state before any write. Identical input is a no-op even when the clock advanced; because this recipe implements the idempotent content contract, that includes a retry whose revision is no longer current.
 3. The expected revision is compared with the **locked current row** before an effective write. An earlier client-side read is input, not proof of currency.
 4. `revision = revision + 1` is atomic in the database. Do not increment by reading, adding in PHP and writing the result without the revision predicate.
 5. The conditional `UPDATE` keeps `revision = ?` as a defensive predicate. Because the row is already locked and checked, zero rows after that point indicate a broken writer contract or unexpected failure, not a normal stale outcome.
