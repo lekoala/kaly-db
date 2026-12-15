@@ -28,7 +28,7 @@ return skipIf(!PostgresServer::configured(), 'Set KALY_DB_TEST_DSN to a disposab
                 'metadata' => '{}',
                 'rating' => 1.0,
                 'published_at' => '2026-01-04 03:04:05+00:00',
-                'updated_at' => '2026-01-04 03:04:05+00:00',
+                'last_edited_at' => '2026-01-04 03:04:05+00:00',
             ]);
         });
 
@@ -66,7 +66,7 @@ return skipIf(!PostgresServer::configured(), 'Set KALY_DB_TEST_DSN to a disposab
             'metadata' => '{}',
             'rating' => 0,
             'published_at' => null,
-            'updated_at' => '2026-01-04 03:04:05+00:00',
+            'last_edited_at' => '2026-01-04 03:04:05+00:00',
         ]))
             ->toThrow(PDOException::class);
     }),

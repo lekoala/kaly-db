@@ -79,7 +79,7 @@ try {
             $matches = $pdo->query("SELECT count(*) FROM posts WHERE slug = 'hello-kaly' AND search @@ plainto_tsquery('english', 'kaly')")->fetchColumn();
             $behavior[] = "$name generated search matches: " . (int) $matches;
             try {
-                $pdo->exec("INSERT INTO posts (author_id, slug, title, status, updated_at) VALUES (1, 'bad-status', 'Bad', 'unknown', now())");
+                $pdo->exec("INSERT INTO posts (author_id, slug, title, status, last_edited_at) VALUES (1, 'bad-status', 'Bad', 'unknown', now())");
                 $behavior[] = "$name invalid enum: NOT REJECTED";
             } catch (PDOException) {
                 $behavior[] = "$name invalid enum: rejected";

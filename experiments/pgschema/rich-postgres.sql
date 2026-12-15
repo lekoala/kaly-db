@@ -1,3 +1,6 @@
+-- Intentionally includes generic timestamps, defaults and an update trigger as
+-- schema-object coverage for migration/catalog tooling evidence. This fixture is
+-- not application modeling guidance; see docs/persistence.md.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 CREATE TYPE post_status AS ENUM ('draft', 'published', 'archived');

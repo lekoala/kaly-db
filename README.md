@@ -175,12 +175,12 @@ Native capabilities that cannot share the same contract are explicit extensions 
 
 ```php
 $pgUsers = $db->postgres()->table('users'); // PostgresTable<array<string,mixed>>
-$user = $pgUsers->getOrCreate(['email' => $email], ['created_at' => $clock->now()]);
-$inserted = $pgUsers->insertIfNotExists(['email' => $email], ['created_at' => $clock->now()]);
+$user = $pgUsers->getOrCreate(['email' => $email], ['registered_at' => $clock->now()]);
+$inserted = $pgUsers->insertIfNotExists(['email' => $email], ['registered_at' => $clock->now()]);
 $count = $pgUsers->upsert(
     ['email' => $email],
-    ['name' => $name, 'updated_at' => $clock->now()],
-    ['name', 'updated_at'],
+    ['name' => $name, 'synchronized_at' => $clock->now()],
+    ['name', 'synchronized_at'],
 );
 
 // Occasional access from a common table view:
@@ -355,6 +355,8 @@ The library never calls `now()`: pass the time from your application clock.
 $posts->update(['published_at' => $clock->now()], ['id' => $id, 'published_at' => null]);
 ```
 
+Persisted timestamps need an explicit meaning and scope. Prefer event or operation names such as `published_at`, `registered_at` or `synchronized_at` over generic timestamps added by convention, and do not use time itself as a content-change detector or optimistic-locking token. See [explicit temporal metadata and change tracking](docs/persistence.md).
+
 ## Connections
 
 ```php
@@ -499,7 +501,7 @@ make docker-down  # cleanup if a failed matrix run left services up
 
 To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection and a randomly named temporary table. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
 
-More: [design notes](docs/design.md), [schema catalogs](docs/schema.md), [test matrix](docs/validation.md), [PostgreSQL roadmap](docs/postgresql.md).
+More: [design notes](docs/design.md), [temporal metadata and change tracking](docs/persistence.md), [schema catalogs](docs/schema.md), [test matrix](docs/validation.md), [PostgreSQL roadmap](docs/postgresql.md).
 
 ## Versioning
 

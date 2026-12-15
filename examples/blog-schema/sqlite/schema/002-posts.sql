@@ -7,7 +7,7 @@ CREATE TABLE posts (
   metadata TEXT NOT NULL DEFAULT '{}',
   rating TEXT NOT NULL DEFAULT '0.00',
   published_at TEXT NULL,
-  updated_at TEXT NOT NULL
+  last_edited_at TEXT NOT NULL
 );
 
 CREATE INDEX idx_posts_author_status ON posts (author_id, status);

@@ -30,7 +30,7 @@ return [
                 'metadata' => '{}',
                 'rating' => '1.00',
                 'published_at' => '2026-01-04 03:04:05+00:00',
-                'updated_at' => '2026-01-04 03:04:05+00:00',
+                'last_edited_at' => '2026-01-04 03:04:05+00:00',
             ]);
         });
 
@@ -132,7 +132,7 @@ return [
             'metadata' => '{}',
             'rating' => '0.00',
             'published_at' => null,
-            'updated_at' => '2026-01-04 03:04:05+00:00',
+            'last_edited_at' => '2026-01-04 03:04:05+00:00',
         ];
         expect(static fn() => $case->db()->table('posts')->insert($row))->toThrow(PDOException::class);
 

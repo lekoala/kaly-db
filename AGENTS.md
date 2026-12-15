@@ -4,7 +4,7 @@
 
 Build a small, strict PDO companion. Less boilerplate for native SQL and ordinary CRUD, not a new DBAL. It must be useful on its own for SQLite, PostgreSQL and MySQL and independent of Kaly. kaly-db 0.2 additionally explores SQL-first schema catalogs, direct disposable-database construction and native catalog verification as internal development tooling. Migration diff engines remain optional external tools; do not implement one in PHP.
 
-Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
+Read `README.md`, `docs/design.md`, `docs/persistence.md`, `docs/schema.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
 
 ## How to work
 
@@ -21,6 +21,7 @@ Read `README.md`, `docs/design.md`, `docs/schema.md`, and `docs/postgresql.md` b
 - `Database` owns execution; CRUD lives only on `Table` (not Active Record). All helpers use the same binder and execution path. Keep implementation helpers `@internal`; do not turn them into extension APIs without evidence.
 - SQL and parameter arrays are separate. One calling convention: list or named map, not variadic aliases. No parser or automatic SQL placeholder expansion. Explicit fragments may contain developer-authored SQL only, with bound positional values.
 - Bind values explicitly; reject ambiguous types. Object encoding is opt-in or explicitly typed. No implicit JSON, array, object stringification, time or numeric coercion. No application Clock in the database layer.
+- Persisted temporal metadata must be explicit: no generic `created_at`/`updated_at`/`deleted_at` by convention, no automatic timestamp or soft-delete behavior without a documented requirement, and no timestamp as a change detector, revision token or optimistic lock. Follow `docs/persistence.md` for semantic names, content comparison, revision and concurrency examples.
 - Quote validated identifiers per driver; reject invalid identifiers rather than normalizing. User-selected column/table/sort names must be allowlisted by the application. No raw user SQL. Test injection-shaped values and invalid identifiers.
 - Prefer native SQL over abstractions that reproduce SQL syntax. CRUD reads accept associative equality/AND/IS NULL criteria or one explicit SQL predicate fragment, with ordering and bounded reads when needed. Writes remain simple equality/AND/IS NULL. Empty write criteria fail. Small helpers may compose SQL fragments and their bound parameters, but must not introduce a predicate language, operator tree, SQL parser or general-purpose query builder. Do not implement generic joins, relation traversal, magic finders, runtime schema discovery, unit of work or a migration engine. Native SQL remains the escape hatch. Schema-catalog assembly must not parse SQL; native catalog inventory is verification input, not a runtime schema API.
 - Transaction callback uses the same pinned handle. Existing transaction is refused, no hidden joins/savepoints or retries. Preserve original failures if rollback fails. Explicitly document lifetime and limitations (DDL, Fiber/concurrent use, cursor lifetime). Do not use assertions for correctness or security.
@@ -59,6 +60,7 @@ Do not turn the roadmap into an automatic feature backlog. Widening P2 beyond th
 - `make test-docker` runs every engine on PHP 8.4 with PostgreSQL 18 (`PHP_VERSION=8.5|8.6`, `POSTGRES_VERSION=19` to override).
 - `make check` (Mago format/lint/analyze, unit tests)
 - `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER`, `KALY_DB_TEST_PASSWORD` for other engines. Use disposable DBs; no destructive test reset of a user's schema.
+- Revision/optimistic-locking behavior needs real engine integration tests, including frozen-clock no-op/effective-change distinctions and concurrent independent connections; do not prove it with SQLite when PostgreSQL owns the production guarantee.
 - `make bench` (optional; real SQLite needed). Never claim a benchmark without running it.
 - `PHP_VERSION=8.4|8.5 docker compose -f benchmarks/streaming/compose.yml run --rm --build php` reproduces the large-results and PHP 8.5 spike (`docs/streaming.md`). Measure memory as process RSS, not `memory_get_peak_usage()`.
 - CI must fail on a missing expected driver. Include real engine evidence for binding, nulls, transaction and mutation changes.

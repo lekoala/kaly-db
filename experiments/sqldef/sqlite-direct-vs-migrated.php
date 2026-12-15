@@ -76,8 +76,8 @@ $behavior = [];
 foreach (['direct', 'migrated'] as $name) {
     $pdo = $connect($work . '/' . $name . '.sqlite');
     foreach ([
-        'invalid status' => "INSERT INTO posts (id, author_id, slug, title, status, updated_at) VALUES (90, 1, 'bad-status', 'Bad', 'unknown', 'now')",
-        'invalid author' => "INSERT INTO posts (id, author_id, slug, title, status, updated_at) VALUES (91, 999, 'bad-author', 'Bad', 'draft', 'now')",
+        'invalid status' => "INSERT INTO posts (id, author_id, slug, title, status, last_edited_at) VALUES (90, 1, 'bad-status', 'Bad', 'unknown', 'now')",
+        'invalid author' => "INSERT INTO posts (id, author_id, slug, title, status, last_edited_at) VALUES (91, 999, 'bad-author', 'Bad', 'draft', 'now')",
     ] as $label => $sql) {
         try {
             $pdo->exec($sql);

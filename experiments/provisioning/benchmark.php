@@ -132,7 +132,7 @@ $create($resetDb);
 $resetPdo = PostgresServer::connect(PostgresServer::dsnWithDatabase($serverDsn, $resetDb));
 SchemaBuilder::build($resetPdo, $pgSchema);
 $pgResults['postgresql committed reset fixtures'] = $measure(25, static function () use ($resetPdo): void {
-    $resetPdo->exec("INSERT INTO posts (author_id, slug, title, updated_at) VALUES (1, 'bench-' || gen_random_uuid()::text, 'Bench', now())");
+    $resetPdo->exec("INSERT INTO posts (author_id, slug, title, last_edited_at) VALUES (1, 'bench-' || gen_random_uuid()::text, 'Bench', now())");
     PostgresSchemaReset::restore($resetPdo);
 });
 $resetPdo = null;

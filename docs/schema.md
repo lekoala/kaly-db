@@ -96,7 +96,7 @@ The caller owns connection/session configuration. For SQLite this includes forei
 
 ## kaly-tests resources
 
-The blog example under `tests/schema-blog` demonstrates the intended first testing experience without modifying kaly-tests:
+The blog example under `tests/schema-blog` demonstrates the intended first testing experience without modifying kaly-tests. Its temporal columns are deliberate examples rather than convention: `published_at` is the publication event and `last_edited_at` is the last editorial content change; authors carry no automatic creation timestamp because the example has no requirement for one.
 
 - one lazily constructed SQLite baseline per worker;
 - one file copy per test, so committed writes are visible through a second connection and cleanup can discard the file;
