@@ -16,12 +16,22 @@ final class TransactionManagerPdo extends PDO
     public bool $failExec = false;
     public bool $failCommit = false;
     public ?string $failNextExec = null;
+    public int $errorMode = PDO::ERRMODE_EXCEPTION;
 
     public function __construct() {}
 
     public function getAttribute(int $attribute): mixed
     {
-        return $attribute === PDO::ATTR_ERRMODE ? PDO::ERRMODE_EXCEPTION : 'sqlite';
+        return $attribute === PDO::ATTR_ERRMODE ? $this->errorMode : 'sqlite';
+    }
+
+    public function setAttribute(int $attribute, mixed $value): bool
+    {
+        if ($attribute === PDO::ATTR_ERRMODE) {
+            $this->errorMode = (int) $value;
+        }
+
+        return true;
     }
 
     public function exec(string $statement): int|false
@@ -275,6 +285,22 @@ return [
         expect($pdo->active)->toBe(false);
         expect($manager->depth())->toBe(0);
         expect($database->pdo())->toBe($pdo);
+    }),
+
+    test('a callback error-mode change does not mask its failure or skip rollback', static function (): void {
+        $pdo = new TransactionManagerPdo();
+        $manager = new TransactionManager(new Database($pdo));
+        $failure = new DomainException('operation failure');
+        try {
+            $manager->transactional(static function () use ($pdo, $failure): void {
+                $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+                throw $failure;
+            });
+        } catch (Throwable $actual) {
+            expect($actual)->toBe($failure);
+        }
+        expect($pdo->active)->toBe(false);
+        expect($manager->depth())->toBe(0);
     }),
 
     test('a callback cannot swallow a savepoint failure and commit', static function (): void {

@@ -23,6 +23,7 @@ final class TransactionManager
     /** @var list<string> */
     private array $savepoints = [];
     private bool $transactionOwned = false;
+    private ?PDO $pdo = null;
     private bool $poisoned = false;
     private int $nextSavepoint = 1;
 
@@ -45,7 +46,7 @@ final class TransactionManager
     public function begin(): void
     {
         $this->assertUsable();
-        $pdo = $this->pdo();
+        $pdo = $this->database->pdo();
         if ($this->transactionOwned || $pdo->inTransaction()) {
             throw new LogicException('A transaction is already active');
         }
@@ -53,6 +54,7 @@ final class TransactionManager
             throw new RuntimeException('Could not begin transaction');
         }
         $this->transactionOwned = true;
+        $this->pdo = $pdo;
     }
 
     /** Commit the outer transaction once every nested scope has been closed. */
@@ -246,13 +248,14 @@ final class TransactionManager
 
     private function pdo(): PDO
     {
-        return $this->database->pdo();
+        return $this->pdo ?? $this->database->pdo();
     }
 
     private function clearOwnedTransaction(): void
     {
         $this->transactionOwned = false;
         $this->savepoints = [];
+        $this->pdo = null;
     }
 
     private function hasOpenSavepoint(string $name): bool
