@@ -40,6 +40,22 @@ $tests = [
         }
     }),
 
+    test('explain does not depend on PDO column name casing', static function (DatabaseFixture $fixture): void {
+        if ($fixture->driver !== 'pgsql') {
+            skip('PostgreSQL query plan inspection');
+        }
+
+        $pdo = $fixture->db->pdo();
+        $case = (int) $pdo->getAttribute(PDO::ATTR_CASE);
+        $pdo->setAttribute(PDO::ATTR_CASE, PDO::CASE_LOWER);
+        try {
+            $plan = $fixture->db->postgres()->explain('SELECT 1');
+            expect(count($plan->nodes()) > 0)->toBe(true);
+        } finally {
+            $pdo->setAttribute(PDO::ATTR_CASE, $case);
+        }
+    }),
+
     test('explain does not execute the explained statement', static function (DatabaseFixture $fixture): void {
         if ($fixture->driver !== 'pgsql') {
             skip('PostgreSQL query plan inspection');

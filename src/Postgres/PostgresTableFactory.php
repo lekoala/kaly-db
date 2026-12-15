@@ -38,7 +38,10 @@ final readonly class PostgresTableFactory
         if ($row === null) {
             throw new RuntimeException('PostgreSQL did not return a query plan');
         }
-        $json = $row['QUERY PLAN'] ?? null;
+        if (count($row) !== 1) {
+            throw new RuntimeException('PostgreSQL returned unexpected query plan output');
+        }
+        $json = reset($row);
         if (!is_string($json)) {
             throw new RuntimeException('PostgreSQL did not return a JSON query plan');
         }
