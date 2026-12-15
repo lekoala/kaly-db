@@ -201,6 +201,24 @@ PostgreSQL exposes three targeted conflict operations. All of them use the same 
 
 When the target key and another unique constraint conflict simultaneously, PostgreSQL does not promise which index detects the conflict first: a conflict operation may follow the target path or fail, but never updates or reads a row that does not match the requested key. The insertion is genuinely attempted even when the key already exists: PostgreSQL sequences may advance and `BEFORE INSERT` triggers may execute. For `getOrCreate()`, PostgreSQL 18, SQLite, MySQL and MariaDB are currently rejected before execution. Their possible fallbacks all weaken the contract without an explicit transaction or additional locking: `DO NOTHING RETURNING` + `SELECT` has an autocommit deletion race, while MySQL/MariaDB error `1062` does not identify which unique constraint failed, ordinary `REPEATABLE READ` reads can use an older snapshot, and parsing error messages or using `INSERT IGNORE`/fake updates is intentionally out of scope.
 
+### PostgreSQL query plans
+
+`Database::postgres()->explain()` decodes the normal PostgreSQL `EXPLAIN (FORMAT JSON, VERBOSE TRUE)` plan for one trusted statement through the existing parameter binder. It does not execute the statement (`EXPLAIN ANALYZE` is deliberately not used), does not run `ANALYZE`, and does not change planner settings:
+
+```php
+$plan = $db->postgres()->explain(
+    OrderQueries::CUSTOMER_HISTORY,
+    ['customer_id' => 42],
+);
+
+$usesSeqScan = $plan->hasSequentialScan('orders');
+$usesIndex = $plan->usesIndex('idx_orders_customer_date');
+$nodes = $plan->nodes();
+$raw = $plan->raw();
+```
+
+`QueryPlan` intentionally does not mirror every PostgreSQL node type. It keeps the decoded JSON available through `raw()`, flattens the tree through `nodes()`, and exposes `estimatedRows()`/`totalCost()` for diagnostics. Prefer narrow structural assertions such as the absence of a sequential scan on a large table or the presence of an indispensable index, and pass the real application SQL constant rather than copying a query into the test. Exact costs, row estimates and complete trees are planner/version/data-dependent and make fragile tests. PostgreSQL may include representations of bound values in plan filters, so treat the raw plan as diagnostic input rather than a value-safe log.
+
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.
 
 `truncate()` is explicit whole-table removal: SQLite uses `DELETE FROM`, while PostgreSQL and MySQL use `TRUNCATE TABLE` without `CASCADE` or sequence options. Rollback, sequence and trigger consequences remain driver-specific. MySQL refuses the call inside an active transaction because `TRUNCATE` would commit it implicitly; kaly-db never falls back silently to `DELETE`. For an atomic fixture refresh on every transactional engine, wrap ordinary `DELETE` and `executeScript()` in `transactional()`.

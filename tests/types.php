@@ -12,6 +12,7 @@ namespace Kaly\Db\Tests\Types;
 use Generator;
 use Kaly\Db\Database;
 use Kaly\Db\Postgres\PostgresTable;
+use Kaly\Db\Postgres\QueryPlan;
 use Kaly\Db\Row;
 use Kaly\Db\Sql;
 use Kaly\Db\Table;
@@ -164,6 +165,11 @@ function postgresInsertIfNotExists(Database $db): bool
 function postgresUpsert(Database $db): int
 {
     return $db->postgres()->table('posts')->upsert(['id' => 42], ['title' => 'new'], ['title']);
+}
+
+function postgresExplain(Database $db): QueryPlan
+{
+    return $db->postgres()->explain('SELECT id FROM posts WHERE id = ?', [42]);
 }
 
 /** @return PostgresTable<Post> */

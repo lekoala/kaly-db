@@ -4,6 +4,8 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
+- `Database::postgres()->explain()` decodes a trusted statement's normal PostgreSQL `EXPLAIN (FORMAT JSON, VERBOSE TRUE)` output through the existing parameter binder without executing it. `Kaly\Db\Postgres\QueryPlan` keeps the decoded JSON available, flattens plan nodes and provides targeted `usesIndex()`, `hasSequentialScan()`, `estimatedRows()` and `totalCost()` inspection helpers; no plan policy, automatic rule engine or `EXPLAIN ANALYZE` support is introduced.
+
 ## 0.2.0 - 2026-12-13
 
 - `Row` decodes one associative PDO row through explicit typed accessors (`int`, `string`, `bool`, finite `float` with underflow detection, exact `decimal`, JSON object/list with out-of-range integers as strings, offset-aware `dateTime`, backed `enum` and nullable variants). It distinguishes missing columns, NULL and invalid representations with column-aware failures, without reflection or automatic hydration. JSON shape diagnostics distinguish valid object/list mismatches from malformed JSON and point to the complementary accessor.
