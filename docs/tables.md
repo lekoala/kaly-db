@@ -48,6 +48,26 @@ $total = $users->count($where);
 $rows = $users->fetchBy($where, orderBy: ['id' => 'ASC'], limit: 20, offset: 40);
 ```
 
+## Filter by civil date
+
+For a timestamp column, use a half-open range: `WHERE created_at >= :start AND created_at < :end`. Include the start of the requested date and exclude the start of the next date, both in the application's chosen timezone. A civil day can be shorter or longer than 24 hours, so calculate the next calendar boundary rather than adding a fixed duration.
+
+Local midnight may not exist, so derive both bounds independently from the requested civil dates rather than from the normalized start time. In `America/Sao_Paulo`, 2018-11-04 starts at `01:00:00-02:00` because midnight is skipped. Deriving the end with `$start->modify('+1 day')` would produce `2018-11-05 01:00:00-02:00` and wrongly include the first hour of the next civil date; the correct exclusive end is `2018-11-05 00:00:00-02:00`.
+
+```php
+use Kaly\Db\Sql;
+
+$zone = new DateTimeZone('Europe/Paris');
+$day = '2026-03-29';
+$nextDay = (new DateTimeImmutable($day, new DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d');
+$start = new DateTimeImmutable($day, $zone);
+$end = new DateTimeImmutable($nextDay, $zone);
+
+$rows = $events->fetchBy(Sql::expr('created_at >= ? AND created_at < ?', [$start, $end]));
+```
+
+The example assumes an instant column or consistently encoded UTC text, and a connection configured with [`DateTimeEncoder`](types.md#dates). Otherwise bind strings that match the column's representation. An inclusive end such as `23:59:59` can miss fractional seconds; `BETWEEN` includes both endpoints, so using the next midnight with `BETWEEN` also includes the first instant of the next date. Half-open ranges let adjacent dates share a boundary without overlap.
+
 ## Write contracts and identifiers
 
 **No accidental whole-table writes.** `update()` and `delete()` require non-empty criteria. They throw at runtime, and their signatures declare `non-empty-array` so static analysis flags a possibly empty `$where` before it ships. To delete every row on purpose, call `truncate()`; to update every row on purpose, use native SQL.

@@ -13,6 +13,7 @@ excludes = []
 print-width = 140
 tab-width = 4
 use-tabs = false
+preserve-redundant-logical-binary-expression-parentheses = true
 
 [linter.rules]
 ambiguous-function-call = { enabled = false }
@@ -27,6 +28,8 @@ no-shorthand-ternary = { enabled = false }
 # Examples and tests are runnable scripts; src naming is enforced by Composer PSR-4.
 file-name = { enabled = false }
 inline-variable-return = { enabled = false }
+# Keep converging branches together before shared validation or execution.
+no-else-clause = { enabled = false }
 cyclomatic-complexity = { threshold = 150 }
 kan-defect = { threshold = 12 }
 too-many-methods = { threshold = 80 }
