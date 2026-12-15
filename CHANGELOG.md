@@ -4,7 +4,8 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 
 ## Unreleased
 
-- `Database::postgres()->explain()` decodes a trusted statement's normal PostgreSQL `EXPLAIN (FORMAT JSON, VERBOSE TRUE)` output through the existing parameter binder without executing it. `Kaly\Db\Postgres\QueryPlan` keeps the decoded JSON available, flattens plan nodes and provides targeted `usesIndex()`, `hasSequentialScan()`, `estimatedRows()` and `totalCost()` inspection helpers; no plan policy, automatic rule engine or `EXPLAIN ANALYZE` support is introduced.
+- `Database::postgres()->explain()` decodes one trusted statement's normal PostgreSQL `EXPLAIN (FORMAT JSON, VERBOSE TRUE)` output through the existing parameter binder without executing it. It does not use `EXPLAIN ANALYZE`, run `ANALYZE`, change planner settings or introduce a plan policy engine.
+- `Kaly\Db\Postgres\QueryPlan` exposes the raw decoded JSON, flattened plan nodes, root cost/row estimates and targeted index/sequential-scan helpers, including PostgreSQL conflict arbiter indexes; extraction is independent of PDO column-name casing.
 - Add explicit opt-in `TransactionManager` nested transaction scopes. The manager owns one pinned handle, composes operations through generated LIFO savepoints inside an owned outer transaction, exposes manual outer/savepoint lifecycle primitives for test harnesses, preserves the strict non-nesting contract of `Database::transactional()` and poisons itself after failed transaction cleanup, leaving connection disposal to the lifecycle owner.
 
 ## 0.2.0 - 2026-12-13
