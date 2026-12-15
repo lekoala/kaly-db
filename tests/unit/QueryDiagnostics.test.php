@@ -9,6 +9,7 @@ use Kaly\Db\Parameter;
 use Kaly\Db\ParameterEncoder;
 use Kaly\Db\QueryEvent;
 use Kaly\Db\QueryRecorder;
+use Kaly\Db\QueryReport;
 
 use function Kaly\Tests\expect;
 use function Kaly\Tests\test;
@@ -122,6 +123,8 @@ return [
         expect($report->queryCount())->toBe(7);
         expect($report->readCount())->toBe(6);
         expect($report->writeCount())->toBe(1);
+        expect($report->otherCount())->toBe(0);
+        expect($report->queryCount())->toBe($report->readCount() + $report->writeCount() + $report->otherCount());
         expect($report->failedCount())->toBe(0);
         expect($report->fingerprintedQueryCount())->toBe(7);
         expect($report->durationMs() >= 0.0)->toBe(true);
@@ -168,8 +171,37 @@ return [
         expect($duplicates[0]->duplicateExecutions)->toBe(1);
     }),
 
-    test('captures are inclusive and independent of the recorder lifetime report', static function (): void {
+    test('introductory comments do not hide ordinary read operations', static function (): void {
+        $report = QueryReport::fromEvents([
+            new QueryEvent("/* OrderRepository::findSummary */\nSELECT 1", 0.0, null),
+            new QueryEvent("-- line comment\nSELECT 2", 0.0, null),
+            new QueryEvent("# mysql line comment\nSELECT 3", 0.0, null),
+            new QueryEvent("/* outer /* nested */ done */\nSELECT 4", 0.0, null),
+            new QueryEvent('PRAGMA user_version', 0.0, null),
+        ]);
+
+        expect($report->queryCount())->toBe(5);
+        expect($report->readCount())->toBe(4);
+        expect($report->writeCount())->toBe(0);
+        expect($report->otherCount())->toBe(1);
+        expect($report->queryCount())->toBe($report->readCount() + $report->writeCount() + $report->otherCount());
+    }),
+
+    test('lifetime event retention is opt-in while captures remain self-contained', static function (): void {
         $recorder = new QueryRecorder();
+        $db = query_diagnostics_sqlite_database($recorder->record(...), true);
+
+        $db->perform('SELECT 1');
+        $report = $recorder->capture(static function () use ($db): void {
+            $db->perform('SELECT 2');
+        });
+
+        expect($report->queryCount())->toBe(1);
+        expect(static fn() => $recorder->report())->toThrow(LogicException::class, 'Lifetime query events are not retained');
+    }),
+
+    test('captures are inclusive and independent of the opt-in recorder lifetime report', static function (): void {
+        $recorder = new QueryRecorder(retainLifetimeEvents: true);
         $db = query_diagnostics_sqlite_database($recorder->record(...), true);
 
         $outer = $recorder->open();
@@ -190,7 +222,7 @@ return [
     }),
 
     test('capture closes when the measured operation fails', static function (): void {
-        $recorder = new QueryRecorder();
+        $recorder = new QueryRecorder(retainLifetimeEvents: true);
         $db = query_diagnostics_sqlite_database($recorder->record(...), true);
         $failure = new RuntimeException('operation failed');
 

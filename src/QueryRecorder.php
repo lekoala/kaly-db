@@ -10,11 +10,10 @@ use Throwable;
 /**
  * Collects QueryEvent facts without applying a policy.
  *
- * Events are always added to the recorder lifetime report and to every capture
- * active when they are emitted. A parent capture therefore remains inclusive:
- * transactions, nested captures or fixture scopes never erase its evidence.
- * Call reset() when the lifetime report should start over; active captures are
- * independent of that lifetime buffer.
+ * Events are added to every capture active when they are emitted. A parent
+ * capture therefore remains inclusive: transactions, nested captures or fixture
+ * scopes never erase its evidence. Lifetime worker retention is opt-in because
+ * an always-on buffer would otherwise grow with every query of a long worker.
  */
 final class QueryRecorder
 {
@@ -24,10 +23,16 @@ final class QueryRecorder
     /** @var list<QueryCapture> */
     private array $captures = [];
 
+    public function __construct(
+        private readonly bool $retainLifetimeEvents = false,
+    ) {}
+
     /** Observation callback suitable for Database's observer argument. */
     public function record(QueryEvent $event): void
     {
-        $this->events[] = $event;
+        if ($this->retainLifetimeEvents) {
+            $this->events[] = $event;
+        }
 
         foreach ($this->captures as $capture) {
             $capture->add($event);
@@ -60,6 +65,10 @@ final class QueryRecorder
     /** Facts observed since construction or the last reset(), including events outside named captures. */
     public function report(): QueryReport
     {
+        if (!$this->retainLifetimeEvents) {
+            throw new LogicException('Lifetime query events are not retained; use capture()/open() or enable retainLifetimeEvents');
+        }
+
         return QueryReport::fromEvents($this->events);
     }
 

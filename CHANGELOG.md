@@ -5,7 +5,7 @@ All notable changes are documented here. The project follows SemVer; before 1.0,
 ## Unreleased
 
 - Optional `parameterFingerprints` observation adds a process-local HMAC identity of the encoded PDO parameter set to `QueryEvent` without exposing parameter values. Named parameter order is canonicalized, positional order and PDO/scalar types remain significant, custom encoders are respected and LOB streams are not consumed by fingerprinting.
-- `QueryRecorder`, `QueryCapture`, `QueryReport` and `QueryShapeReport` collect optional query facts: total/read/write/failure counts, duration, exact SQL shapes, distinct parameter sets and repeated or identical read executions. Nested captures are inclusive; thresholds, exemptions and assertions remain application or test-runner composition concerns.
+- `QueryRecorder`, `QueryCapture`, `QueryReport` and `QueryShapeReport` collect optional query facts: total/read/write/other/failure counts, duration, exact SQL shapes, distinct parameter sets and repeated or identical read executions. Nested captures are inclusive; lifetime worker retention is opt-in; thresholds, exemptions and assertions remain application or test-runner composition concerns. Ordinary introductory SQL comments do not hide read/write classification, without introducing a SQL parser.
 
 ## 0.2.0 - 2026-12-13
 

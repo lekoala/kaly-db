@@ -9,10 +9,11 @@ namespace Kaly\Db;
  *
  * The report intentionally applies no budget and raises no failure. Readers
  * interpret these facts as suspicions, not as proof that a repetition is a bug.
- * SQL is classified only by its first keyword; there is deliberately no SQL
- * parser. `WITH` is counted as a read even though a database-specific data-
- * modifying CTE can be a write, so applications using that form should read
- * the shape list rather than relying only on totals.
+ * SQL is classified only by its first keyword after ordinary introductory
+ * comments; there is deliberately no SQL parser. `WITH` is counted as a read
+ * even though a database-specific data-modifying CTE can be a write, so
+ * applications using that form should read the shape list rather than relying
+ * only on totals. Vendor executable comments are not interpreted.
  */
 final readonly class QueryReport
 {
@@ -121,6 +122,11 @@ final readonly class QueryReport
         return $count;
     }
 
+    public function otherCount(): int
+    {
+        return $this->queryCount() - $this->readCount() - $this->writeCount();
+    }
+
     public function failedCount(): int
     {
         $count = 0;
@@ -193,6 +199,7 @@ final readonly class QueryReport
     /** @return 'read'|'write'|'other' */
     private static function operation(string $sql): string
     {
+        $sql = self::withoutIntroductoryComments($sql);
         $match = [];
         if (preg_match('/\A[\s(]*+([A-Za-z]+)/', $sql, $match) !== 1) {
             return 'other';
@@ -203,5 +210,65 @@ final readonly class QueryReport
             'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'REPLACE', 'TRUNCATE' => 'write',
             default => 'other',
         };
+    }
+
+    /** Skip ordinary leading line and block comments without parsing SQL. */
+    private static function withoutIntroductoryComments(string $sql): string
+    {
+        $offset = 0;
+        $length = strlen($sql);
+
+        while ($offset < $length) {
+            while ($offset < $length && ctype_space($sql[$offset])) {
+                ++$offset;
+            }
+
+            if (substr($sql, $offset, 2) === '--' || $offset < $length && $sql[$offset] === '#') {
+                $offset += substr($sql, $offset, 2) === '--' ? 2 : 1;
+                $offset += strcspn($sql, "\r\n", $offset);
+                continue;
+            }
+
+            if (substr($sql, $offset, 2) === '/*') {
+                $end = self::blockCommentEnd($sql, $offset + 2);
+                if ($end === null) {
+                    return '';
+                }
+                $offset = $end;
+                continue;
+            }
+
+            break;
+        }
+
+        return substr($sql, $offset);
+    }
+
+    /** Return the offset after a possibly nested block comment, or null when it is unterminated. */
+    private static function blockCommentEnd(string $sql, int $offset): ?int
+    {
+        $depth = 1;
+        $length = strlen($sql);
+
+        while ($offset < $length) {
+            $open = strpos($sql, '/*', $offset);
+            $close = strpos($sql, '*/', $offset);
+            if ($close === false) {
+                return null;
+            }
+            if ($open !== false && $open < $close) {
+                ++$depth;
+                $offset = $open + 2;
+                continue;
+            }
+
+            --$depth;
+            $offset = $close + 2;
+            if ($depth === 0) {
+                return $offset;
+            }
+        }
+
+        return null;
     }
 }
