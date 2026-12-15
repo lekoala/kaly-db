@@ -55,6 +55,35 @@ final readonly class ParameterBinder
         }
     }
 
+    /**
+     * @param array<array-key, mixed> $params
+     * @return array<array-key, Parameter>
+     */
+    public function encodeAll(array $params): array
+    {
+        $positional = array_is_list($params);
+        $encoded = [];
+        foreach ($params as $key => $value) {
+            if (!$positional && (!is_string($key) || preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/', $key) !== 1)) {
+                throw new InvalidArgumentException('Use a positional list or a named map (without leading colon)');
+            }
+            $encoded[$key] = $this->encode($value);
+        }
+        return $encoded;
+    }
+
+    /**
+     * @param array<array-key, Parameter> $parameters
+     */
+    public function bindEncoded(PDOStatement $statement, array $parameters): void
+    {
+        foreach ($parameters as $key => $parameter) {
+            if (!$statement->bindValue(is_int($key) ? $key + 1 : ':' . $key, $parameter->value, $parameter->type)) {
+                throw new RuntimeException('Could not bind parameter');
+            }
+        }
+    }
+
     public function encode(mixed $value): Parameter
     {
         if ($value instanceof Parameter) {
