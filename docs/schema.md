@@ -1,6 +1,8 @@
 # Experimental schema catalogs
 
-kaly-db 0.2 explores a small SQL-first schema workflow. The runtime stays a strict PDO companion; schema tooling is internal and does not change `Database`, `Table`, transactions or binding.
+kaly-db 0.2 explores a small SQL-first schema workflow. The runtime stays a strict PDO companion; schema tooling is internal and does not change `Database`, `Table`, transactions or binding. It contains a versioned JSON catalog, deterministic assembly, distinct schema/prepared fingerprints and direct construction of disposable SQLite/PostgreSQL databases. It does not require sqldef, pgschema or any migration engine to build a fresh test database.
+
+The [executable example](../examples/blog-schema) and [kaly-tests resources](../tests/schema-blog) are repository development artifacts, not part of the runtime API.
 
 ## Architecture
 

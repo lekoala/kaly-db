@@ -1,4 +1,27 @@
-# Test matrix
+# Validation and development
+
+## Development commands
+
+```sh
+make test-unit          # no database needed
+make test               # format/lint/analyze plus SQLite in memory, including schema-blog SQLite cases
+make test-suite         # test suite only
+make test-schema-blog   # schema construction tests; PostgreSQL cases skip without a DSN
+make test-schema-postgres  # PostgreSQL template + worker clones, requires disposable env
+make check              # Mago format, lint and analysis, then unit tests
+make bench-provisioning # optional rebuild/copy/clone/reset measurements
+
+# Every engine (SQLite, PostgreSQL 18, MySQL 8.4) on PHP 8.4
+# Override with PHP_VERSION=8.5|8.6 and POSTGRES_VERSION=19
+make test-docker
+make docker-down  # cleanup if a failed matrix run left services up
+```
+
+To run the integration tests against your own disposable database, set `KALY_DB_TEST_DSN`, `KALY_DB_TEST_USER` and `KALY_DB_TEST_PASSWORD`. Each test uses its own connection. Tests create temporary and ordinary tables. The PostgreSQL tests also create a function and a trigger, so the test role needs privileges to create these objects. `KALY_DB_REQUIRE_DRIVER=1` turns a missing driver into a failure instead of a skip.
+
+Related: [design notes](design.md), [temporal metadata and change tracking](persistence.md), [schema catalogs](schema.md) and the [PostgreSQL schema tooling roadmap](roadmap/postgresql-schema.md).
+
+## Test matrix
 
 The development dependency is the stable Kaly Tests `^0.14` release line, and development tasks are exposed through the Makefile. The matrix below was originally validated with Kaly Tests `dev-main` (commit `eea07da`) on 2026-12-07 using `docker compose -f compose.test.yml run --rm --build php` on Windows 11. The PHP 8.4, PostgreSQL 18 and MySQL 8.4 disposable-engine matrix was rerun with Kaly Tests 0.14.0 through `make test-docker` on 2026-12-13 before the 0.2.0 release. The matrix uses the official PHP CLI images, PostgreSQL 18 and MySQL 8.4 with data in tmpfs. The fixture uses native prepares on PostgreSQL and MySQL.
 

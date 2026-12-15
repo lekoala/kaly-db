@@ -4,7 +4,21 @@
 
 Build a small, strict PDO companion. Less boilerplate for native SQL and ordinary CRUD, not a new DBAL. It must be useful on its own for SQLite, PostgreSQL and MySQL and independent of Kaly. kaly-db 0.2 additionally explores SQL-first schema catalogs, direct disposable-database construction and native catalog verification as internal development tooling. Migration diff engines remain optional external tools; do not implement one in PHP.
 
-Read `README.md`, `docs/design.md`, `docs/persistence.md`, `docs/schema.md`, and `docs/postgresql.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
+Read `README.md`, `docs/design.md`, `docs/persistence.md`, `docs/schema.md`, `docs/postgresql.md`, and `docs/roadmap/postgresql-schema.md` before proposing changes. The API is 0.x: prove ergonomics and correctness through real consumers before declaring 1.0 stability.
+
+## Documentation policy
+
+The README is the entry point for new users, not an exhaustive reference manual.
+
+- Keep it focused on the library's purpose, installation, representative examples and feature discovery.
+- Introduce features briefly and link to dedicated documentation for their detailed contracts.
+- Put edge cases, failure semantics, compatibility details and advanced recipes in the relevant documentation guide.
+- Keep experimental work, benchmarks, architectural decisions and roadmaps clearly separate from user-facing documentation.
+- Maintain `docs/README.md` as the documentation index.
+- When adding a feature, update its relevant guide rather than automatically extending the root README.
+- Preserve important guarantees when reorganizing documentation; moving content must not silently discard knowledge.
+
+Aim for a README that a new user can read in a few minutes. The documentation should progressively reveal complexity rather than expose all of it at once.
 
 ## How to work
 
