@@ -52,12 +52,16 @@ $rows = $users->fetchBy($where, orderBy: ['id' => 'ASC'], limit: 20, offset: 40)
 
 For a timestamp column, use a half-open range: `WHERE created_at >= :start AND created_at < :end`. Include the start of the requested date and exclude the start of the next date, both in the application's chosen timezone. A civil day can be shorter or longer than 24 hours, so calculate the next calendar boundary rather than adding a fixed duration.
 
+Local midnight may not exist, so derive both bounds from the requested date rather than from the normalized start time.
+
 ```php
 use Kaly\Db\Sql;
 
 $zone = new DateTimeZone('Europe/Paris');
-$start = new DateTimeImmutable('2026-03-29', $zone);
-$end = $start->modify('+1 day');
+$day = '2026-03-29';
+$nextDay = (new DateTimeImmutable($day, new DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d');
+$start = new DateTimeImmutable($day, $zone);
+$end = new DateTimeImmutable($nextDay, $zone);
 
 $rows = $events->fetchBy(Sql::expr('created_at >= ? AND created_at < ?', [$start, $end]));
 ```
