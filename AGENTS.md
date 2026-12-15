@@ -28,6 +28,10 @@ Aim for a README that a new user can read in a few minutes. The documentation sh
 4. Measure when claiming a performance improvement. Report command, environment, actual numbers and remaining gaps. Never treat a mock or a generated SQL string as proof of DB behavior.
 5. Document public behavior changes and migration impact. Keep code, examples and docs in sync. Do not publish, tag, change external repos or alter dependency contracts without explicit approval.
 
+Prefer familiar PHP control flow and meaningful intermediate names. Keep related decisions, evaluation order and significant side effects visible. Use metrics to prompt review, not to force extraction.
+
+For temporal filters, distinguish civil calendar boundaries from elapsed durations. State the timezone and which bounds are inclusive, and test exact endpoints and relevant timezone transitions.
+
 ## Architecture guardrails
 
 - PHP 8.4+, PSR-4 `Kaly\Db\`, strict types, final/readonly where appropriate. No mandatory runtime dependencies other than PDO. Do not require Kaly, PSR-20, Symfony YAML or PostgreSQL binaries.

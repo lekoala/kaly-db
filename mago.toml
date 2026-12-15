@@ -27,6 +27,8 @@ no-shorthand-ternary = { enabled = false }
 # Examples and tests are runnable scripts; src naming is enforced by Composer PSR-4.
 file-name = { enabled = false }
 inline-variable-return = { enabled = false }
+# Keep converging branches together before shared validation or execution.
+no-else-clause = { enabled = false }
 cyclomatic-complexity = { threshold = 150 }
 kan-defect = { threshold = 12 }
 too-many-methods = { threshold = 80 }
